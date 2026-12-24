@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cortex-M4 cycle estimate for SP-1West's engine, waveform by waveform.
+"""Cortex-M4 cycle estimate for Quartet's engine, waveform by waveform.
 
 Builds tools/bench_m4.c with the Zephyr SDK's arm-zephyr-eabi-gcc as the firmware builds the engine and runs
 tools/m4cycles.py on it. Prints each waveform's estimate and the worst; with -v, where the worst one's time goes.

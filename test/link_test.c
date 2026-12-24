@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: MIT */
+/* The link on the host: a unit and a stand-in for the app. */
+#include <stdio.h>
+#include <string.h>
+#include "link.h"
+#include "west.h"
+static int fails, room = 1 << 30, vol = 18, moved = -2, npkt, meters;
+static int cc[128];
+static uint8_t sx[32];
+static int sxn;
+static void check(int ok, const char *w) { printf("%s %s\n", w, ok ? "ok" : "FAIL"); fails += !ok; }
+static bool sendp(const uint8_t p[4])
+{
+    if (room <= 0) return false;
+    room--; npkt++;
+    if (p[0] == 0x0B) { if ((p[1] & 15) == 15) meters++; else cc[p[2]] = p[3]; }
+    else { int n = p[0] == 5 ? 1 : p[0] == 6 ? 2 : 3; memcpy(sx + sxn, p + 1, n); sxn += n; }
+    return true;
+}
+static int volume(int s) { if (s >= 0) vol = s; return vol; }
+static void mv(int s) { moved = s; }
+static const struct link_io IO = {sendp, volume, mv};
+static void c(int n, int v) { uint8_t p[4] = {0x0B, 0xB0, n, v}; link_packet(p); }
+static void hello(int k) { uint8_t a[4] = {4, 0xF0, 0x7D, 0x51}, b[4] = {6, k, 0xF7, 0}; link_packet(a); link_packet(b); }
+static void clear(void) { memset(cc, 0xFF, sizeof cc); npkt = meters = sxn = 0; moved = -2; }
+static void turns(int n, uint32_t *t) { static float l[256], r[256]; while (n--) { west_render(l, r, 256); link_run(*t += 10); } }
+int main(void)
+{
+    uint32_t t = 1000, id;
+    int i, n;
+    west_unit(0xDEADBEEFu); west_init(); link_init(&IO, 0xDEADBEEFu);
+    clear(); hello(1); turns(1, &t);
+    id = (uint32_t)sx[5] << 28 | sx[6] << 21 | sx[7] << 14 | sx[8] << 7 | sx[9];
+    check(sxn == 11 && sx[0] == 0xF0 && sx[3] == 2 && sx[10] == 0xF7 && id == 0xDEADBEEFu, "hello: the unit says which it is");
+    turns(10, &t);
+    for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
+    check(n == 37 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    clear(); turns(20, &t);
+    check(npkt == meters, "nothing changes: nothing said");
+    clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
+    check(moved == W_CUTOFF && west_voice_on(0) && west_root_now() == 50 && vol == 10, "the app's changes are made");
+    check(cc[22] < 0 && cc[80] < 0 && cc[89] < 0 && cc[87] == 0, "no echo, but what wasn't taken is put right");
+    clear(); c(87, 4); turns(6, &t);
+    check(west_patch_now() == 4 && moved == -1 && cc[21] == 60 * 127 / 100 && cc[87] < 0, "a patch: the app hears its settings");
+    clear(); west_set(W_FOLD, 0.5f); west_track(2); turns(2, &t);
+    check(cc[20] == 64 && cc[82] == 127, "the unit's own controls reach the app");
+    clear(); room = 0; for (i = 0; i <= 100; i++) { west_set(W_FM, i / 100.0f); link_run(t += 10); }
+    room = 1 << 30; turns(2, &t);
+    check(cc[21] == 127, "a host not reading: the newest value once it does");
+    clear(); room = 2; hello(1); link_run(t += 10); room = 1 << 30; turns(10, &t);
+    check(sxn == 11 && sx[10] == 0xF7, "a hello cut short is finished");
+    c(123, 0);
+    check(!west_voice_on(0) && !west_voice_on(2), "all off");
+    west_play(); hello(3); clear(); turns(100, &t); n = meters; turns(400, &t); clear(); turns(100, &t);
+    check(n > 0 && meters == 0 && !link_app(t), "the meters: only while an app is there");
+    for (i = 0; i < 200000; i++) { static uint32_t x = 1; uint8_t p[4]; x ^= x << 13; x ^= x >> 17; x ^= x << 5; memcpy(p, &x, 4); link_packet(p); if (i % 50 == 0) link_run(t += 10); }
+    for (n = 1, i = 0; i < W_NSET; i++) n &= west_get(i) >= 0 && west_get(i) <= 1;
+    check(n && west_root_now() >= WEST_ROOT_LO && west_root_now() <= WEST_ROOT_HI && vol <= 20, "noise: nothing out of range");
+    printf("PASS: %d failed\n", fails);
+    return fails != 0;
+}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the SP-1West firmware: build/firmware/zephyr/zephyr.bin -> sp1west.bin
+# Build the Quartet firmware: build/firmware/zephyr/zephyr.bin -> quartet.bin
 #   ZEPHYR_BASE             a Zephyr v4.3.1 tree (west workspace with hal_nordic, cmsis_6)
 #   ZEPHYR_SDK_INSTALL_DIR  Zephyr SDK 0.17.4 with the arm-zephyr-eabi toolchain
 set -e
@@ -10,5 +10,5 @@ for f in usbd_uac2.c usbd_uac2_macros.h Kconfig.uac2; do
 	cp "$here/firmware/zephyr-uac2-backport/$f" "$ZEPHYR_BASE/subsys/usb/device_next/class/$f"
 done
 west build -p always -b stem_player -d "$here/build/firmware" "$here/firmware" -- -DBOARD_ROOT="$here"
-cp "$here/build/firmware/zephyr/zephyr.bin" "$here/sp1west.bin"
-ls -l "$here/sp1west.bin"
+cp "$here/build/firmware/zephyr/zephyr.bin" "$here/quartet.bin"
+ls -l "$here/quartet.bin"

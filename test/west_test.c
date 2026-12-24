@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* SP-1West's engine on the host: checks, and WAVs in OUTDIR, among them four units through a feedback mixer. */
+/* Quartet's engine on the host: checks, and WAVs in OUTDIR, among them four units through a feedback mixer. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/* SP-1West: west-coast drones on the Teenage Engineering SP-1, for one unit or several into a feedback mixer.
+/* Quartet: west-coast drones on the Teenage Engineering SP-1, for one unit or several into a feedback mixer.
  *
  * Audio out: the 3.5 mm jack (CS42L42), 48 kHz / 24-bit; and at once USB-C, a class-compliant sound source the host
  * records (UAC2, 48 kHz stereo, 16- or 24-bit: the host picks), whenever the host opens it. The speaker (TAS2505)
@@ -22,6 +22,7 @@
  *                        TRACK 1-4 the chord: FIFTHS, MINOR, HARMONIC, SUS; PLAY the waveform: sine, triangle, square,
  *                        saw
  *   FUNCTION, hold       power on (1.5 s) / power off (2.5 s, used alone)
+ *   USB MIDI             an app can move and read all of it (docs/link.md)
  *   TRACK 1 + 4, hold 3 s: reset into the bootloader for flashing
  *
  * Lights
@@ -51,6 +52,8 @@
 #include <soc.h>
 #include <string.h>
 
+#include "link.h"
+#include "usb_midi1.h"
 #include "west.h"
 
 /* ------------------------------------------------------------------ faults ---- */
@@ -127,6 +130,10 @@ static void charger_init(void)
 	pin_in_pullup(BQ_PORT, BQ_NPGOOD_PIN, 0);
 	pin_out(BQ_PORT, BQ_NCE_PIN, 0);   /* /CE low: charging on */
 }
+
+/* charging can take up to 500 mA: paused while a USB host has the SP-1 (power still comes in, so the battery is spared),
+ * so several can share a handheld's port. From a charger it charges, on or off */
+static void charge(bool on) { pin_out(BQ_PORT, BQ_NCE_PIN, on ? 0 : 1); }
 
 static void feed_wdt(void)
 {
@@ -430,6 +437,7 @@ K_MEM_SLAB_DEFINE_STATIC(usb_tx_slab, ROUND_UP(USB_PKT_MAX, UDC_BUF_GRANULARITY)
 #define UAC2_OUT_TERMINAL_ID UAC2_ENTITY_ID(DT_NODELABEL(usb_out))
 static const struct device *const uac2_dev = DEVICE_DT_GET(DT_NODELABEL(uac2_west));
 
+static volatile uint32_t g_midi_lost;  /* packets from the host with no room: the link says everything again */
 static volatile bool g_usb_host;     /* a host has configured the SP-1 (not a charger): the speaker goes quiet */
 static volatile bool g_usb_stream;   /* the host has the audio open */
 static bool g_usb_primed;            /* the ring has filled to its setpoint since the stream (re)started */
@@ -707,6 +715,7 @@ static void power_off(void)
 	pin_in_pullup(PWR_PORT, PWR_PIN, 1);   /* the button wakes the chip */
 	feed_wdt();
 	if (usb_present()) NVIC_SystemReset(); /* plugged in: back to the charge standby */
+	charge(true);
 	NRF_POWER->RESETREAS = 0xFFFFFFFFu;
 	__DSB();
 	NRF_POWER->SYSTEMOFF = 1u;
@@ -741,15 +750,15 @@ static bool cdc_open(void)
 static void status_line(int page)
 {
 	if (!cdc_open()) return;
-	printk("SP-1West unit=%08x f=%d,%d,%d,%d page=%d patch=%d:%s wave=%d root=%d chord=%d voices=%d%d%d%d vol=%d "
+	printk("Quartet unit=%08x f=%d,%d,%d,%d page=%d patch=%d:%s wave=%d root=%d chord=%d voices=%d%d%d%d vol=%d "
 	       "blk=%u/%uus over=%u i2s=%d/%u hp=%d/%d tas=%d usb=%d/%d fill=%u under=%u uover=%u "
-	       "nobuf=%u adj=%u/%u bat=%d rr=%08x flt=%08x@%08x\n",
+	       "nobuf=%u adj=%u/%u app=%d lost=%u bat=%d rr=%08x flt=%08x@%08x\n",
 	       g_unit, g_adc[2], g_adc[3], g_adc[4], g_adc[5], page + 1, west_patch_now() + 1,
 	       west_patch_name(west_patch_now()), west_wave_now() + 1, west_root_now(), west_chord_now() + 1,
 	       west_voice_on(0), west_voice_on(1), west_voice_on(2), west_voice_on(3), g_vol_db, g_blk_us_last,
 	       g_blk_us_max, g_blk_over, g_i2s_rc, g_i2s_fail, g_hp_on, g_hp_in, g_tas_ok,
 	       g_usb_host, g_usb_stream ? (uac2_sp1_alt == 2 ? 24 : 16) : 0, ring_buf_size_get(&usb_ring) / USB_FRAME_BYTES, g_usb_under, g_usb_over,
-	       g_usb_nobuf, g_usb_short, g_usb_long, g_adc[CH_BATT], g_resetreas, g_last_fault, g_last_fault_pc);
+	       g_usb_nobuf, g_usb_short, g_usb_long, link_app(k_uptime_get_32()), g_midi_lost, g_adc[CH_BATT], g_resetreas, g_last_fault, g_last_fault_pc);
 	g_blk_us_max = 0;
 }
 
@@ -811,6 +820,35 @@ static void pickup_all(void)
 	for (int k = 0; k < 4; k++) { ui.caught[k] = false; ui.side[k] = 0; }
 }
 
+/* ---------------------------------------------------------------- link ---- */
+/* the USB thread queues what the host sends; the main loop, whose the controls are, does it */
+struct midi_pkt { uint8_t b[4]; };
+K_MSGQ_DEFINE(midi_in, sizeof(struct midi_pkt), 128, 1);
+static atomic_t g_link_again;
+
+void quartet_midi_rx(const uint8_t *d, size_t n)
+{
+	for (size_t i = 0; i + 4 <= n; i += 4)
+		if (k_msgq_put(&midi_in, d + i, K_NO_WAIT) != 0) {
+			g_midi_lost++;
+			atomic_set(&g_link_again, 1);
+		}
+}
+void quartet_midi_up(void) { atomic_set(&g_link_again, 1); }
+
+static int link_volume(int set)
+{
+	if (set >= 0) g_vol_db = -60 + 3 * (set > 20 ? 20 : set);
+	return (g_vol_db + 60) / 3;
+}
+/* a setting moved from the app: its fader waits for pick-up, so it doesn't snatch it back */
+static void link_moved(int s)
+{
+	if (s < 0) { pickup_all(); return; }
+	if (s / 4 == ui.layer) { ui.caught[s % 4] = false; ui.side[s % 4] = 0; }
+}
+static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved };
+
 int main(void)
 {
 	g_resetreas = NRF_POWER->RESETREAS;
@@ -842,6 +880,7 @@ int main(void)
 
 	/* after a watchdog reset or a crash, come straight back up; otherwise ask for the hold */
 	if (!(g_resetreas & POWER_RESETREAS_DOG_Msk) && g_last_fault == 0xFFFFFFFFu) standby();
+	charge(false);                       /* (until it is known what is at the other end: the main loop) */
 
 	pin_out(CS42_RST_PORT, CS42_RST_PIN, 1);
 	pin_out(TAS_RST_PORT, TAS_RST_PIN, 1);
@@ -851,6 +890,7 @@ int main(void)
 		tas2505_configure();
 		hp_codec_init();
 	}
+	link_init(&link_io, g_unit);
 	usb_start();
 	feed_wdt();
 
@@ -988,6 +1028,14 @@ int main(void)
 			last_vol = vol;
 		}
 
+		/* the app: what it asks, then what changed here */
+		{
+			struct midi_pkt p;
+			while (k_msgq_get(&midi_in, &p, K_NO_WAIT) == 0) link_packet(p.b);
+			if (atomic_cas(&g_link_again, 1, 0)) link_resend();
+			link_run((uint32_t)now);
+		}
+
 		/* FUNCTION held alone: power off (a hold used with another button is a modifier, not a power-off) */
 		if (fn) {
 			if (pwr_t < 0) { pwr_t = now; fn_used = false; }
@@ -1008,6 +1056,13 @@ int main(void)
 			}
 		}
 		if (!usb_present()) g_usb_host = false;   /* (unplugged: whatever USB said last) */
+		{
+			static int64_t no_host;          /* since when: a host takes a moment to configure us */
+			static bool chg;
+			if (g_usb_host || !usb_present()) no_host = now;
+			bool want = now - no_host >= 5000;
+			if (want != chg) charge(chg = want);
+		}
 		{
 			int spk = g_hp_in != 1 && !g_usb_host;
 			if (g_tas_ok && spk != spk_on) {

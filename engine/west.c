@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* SP-1West's sound (west.h). 48 kHz throughout; libm only at the block rate. */
+/* Quartet's sound (west.h). 48 kHz throughout; libm only at the block rate. */
 #include <math.h>
 #include <stddef.h>
 #include "west.h"

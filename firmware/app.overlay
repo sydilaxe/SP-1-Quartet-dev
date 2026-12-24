@@ -1,4 +1,4 @@
-/* SP-1West (as SP-1Drone): the faders and the battery on the SAADC (channels 0 and 1, the button ladders, are in
+/* Quartet (as SP-1Drone): the faders and the battery on the SAADC (channels 0 and 1, the button ladders, are in
  * the board file). Same settings as the button ladders: gain 1/6, internal reference, 12-bit, so a
  * fader reads about 0 (down) to 3700 (up). From chattock/sp1-tape-looper (MIT). */
 #include <zephyr/dt-bindings/adc/adc.h>

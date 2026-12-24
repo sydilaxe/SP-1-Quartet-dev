@@ -1,4 +1,4 @@
-# SP-1West
+# Quartet
 
 West-coast drones for the Teenage Engineering SP-1. Made for several units at once, each into its own channel of a
 feedback mixer: flash the same file on all of them and put them anywhere.
@@ -54,20 +54,30 @@ saved at power off.
 
 Units are told apart by their chips' factory IDs: each has its own drift, slopes and tuning. There is no sync.
 
+## With an app over USB
+
+Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
+read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
+too. The faders and buttons keep working, and a fader the app has moved waits for pick-up. The sound also goes to the
+host as USB audio, 16 or 24-bit stereo. The built-in speaker is off while a host is connected.
+
+Connected to a host, a unit does not charge its battery. From a plain charger it does.
+
 ## Flashing
 
 [Solderless updater](https://solderless.engineering) in Chrome or Edge: hold TRACK 1 + TRACK 4 while plugging in USB,
-choose `sp1west.bin`, flash, replug. The same hold always gets back to the bootloader. The original Teenage Engineering
+choose `quartet.bin`, flash, replug. The same hold always gets back to the bootloader. The original Teenage Engineering
 firmware can't be read off the SP-1 or put back this way.
 
 ## Building
 
 ```bash
 make test       # checks, and WAVs in build/test (four-units-feedback.wav is the demo)
-make firmware   # sp1west.bin: needs Zephyr v4.3.1 (ZEPHYR_BASE) and Zephyr SDK 0.17.4 (ZEPHYR_SDK_INSTALL_DIR)
+make firmware   # quartet.bin: needs Zephyr v4.3.1 (ZEPHYR_BASE) and Zephyr SDK 0.17.4 (ZEPHYR_SDK_INSTALL_DIR)
 make bench      # Cortex-M4 cycle estimate (pip install unicorn capstone)
 ```
 
-`engine/` is the sound, new for this and with none of FRASIL's code. `firmware/` and `boards/` are SP-1Drone's, after
+`link/` is the USB conversation, `firmware/usb-midi1/` the USB MIDI class from
+[bnjreece/feldd-sp1-firmware](https://github.com/bnjreece/feldd-sp1-firmware) (MIT). `engine/` is the sound, new for this and with none of FRASIL's code. `firmware/` and `boards/` are SP-1Drone's, after
 [chattock/sp1-tape-looper](https://github.com/chattock/sp1-tape-looper) (MIT) and
 [timknapen/SP-1-dev](https://github.com/timknapen/SP-1-dev). MIT licence. Not made or endorsed by Teenage Engineering.

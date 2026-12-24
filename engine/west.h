@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* SP-1West's sound: four west-coast drone voices for one SP-1, made to be several SP-1s at once.
+/* Quartet's sound: four west-coast drone voices for one SP-1, made to be several SP-1s at once.
  *
  * Each voice (one per TRACK button) is one signal path, in the manner of the west-coast instruments:
  *   a complex oscillator   a plain waveform, phase-modulated by a sine at a simple ratio (FM, RATIO)
