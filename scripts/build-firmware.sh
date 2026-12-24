@@ -9,6 +9,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 for f in usbd_uac2.c usbd_uac2_macros.h Kconfig.uac2; do
 	cp "$here/firmware/zephyr-uac2-backport/$f" "$ZEPHYR_BASE/subsys/usb/device_next/class/$f"
 done
+# (said outright: CMake 4.5 stops at Zephyr 4.3.1's own check when it is not)
+export ZEPHYR_TOOLCHAIN_VARIANT="${ZEPHYR_TOOLCHAIN_VARIANT:-zephyr}"
 west build -p always -b stem_player -d "$here/build/firmware" "$here/firmware" -- -DBOARD_ROOT="$here"
 cp "$here/build/firmware/zephyr/zephyr.bin" "$here/quartet.bin"
 ls -l "$here/quartet.bin"
