@@ -8,8 +8,8 @@ West-coast drones for the Teenage Engineering SP-1. Flash the same file on every
 - **One to four SP-1s on a TrimUI Brick Pro**, whose sticks, macros and MIDI keyboard play them as one instrument:
   [Trimui-SP-1Quartet-dev](https://github.com/sydilaxe/Trimui-SP-1Quartet-dev). Optional: nothing here needs it.
 
-> **Not yet run on a real SP-1.** It builds, the engine passes its tests, and the platform code is SP-1Drone's, but
-> this binary has not been on hardware. Try it on one unit first, with the volume low.
+> **Early days on hardware.** It has been played on one real SP-1, on its own. Keeping sounds through power off, USB and
+> several units together are tested only on a desktop so far. Try it on one unit first, with the volume low.
 
 ## The sound
 
