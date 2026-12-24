@@ -11,7 +11,8 @@ root = os.path.dirname(here)
 gcc = os.environ.get("GCC") or os.path.join(os.environ.get("ZEPHYR_SDK_INSTALL_DIR", ""),
                                             "arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc")
 verbose = "-v" in sys.argv
-waveforms = [int(a) for a in sys.argv[1:] if a.lstrip("-").isdigit()] or list(range(4))
+deep = 0 if "--plain" in sys.argv else 1       # page 4 and the rest of the deep timbres: all on, or all off
+waveforms = [int(a) for a in sys.argv[1:] if a.isdigit()] or list(range(4))
 tmp = tempfile.mkdtemp()
 src = [os.path.join(here, "bench_m4.c")] + [os.path.join(root, "engine", "west.c")]
 env = dict(os.environ, GCC=gcc, WARM="60", BLOCKS="6", FRAMES="256")
@@ -19,7 +20,7 @@ worst = (0, None, "")
 for p in waveforms:
     elf = os.path.join(tmp, f"b{p}.elf")
     subprocess.check_call([gcc, "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-O2",
-                           "-fno-math-errno", "-ffp-contract=off", "-ffreestanding", "-nostdlib", f"-DBENCH_WAVE={p}",
+                           "-fno-math-errno", "-ffp-contract=off", "-ffreestanding", "-nostdlib", f"-DBENCH_WAVE={p}", f"-DBENCH_DEEP={deep}",
                            "-Wl,-e,bench_block", "-Wl,-Ttext=0x10000", "-Wl,-Tdata=0x20000000",
                            "-I", os.path.join(root, "engine")] + src + ["-lm", "-lc", "-lgcc", "-o", elf])
     out = subprocess.check_output([sys.executable, os.path.join(here, "m4cycles.py"), elf, "-v"], env=env).decode()

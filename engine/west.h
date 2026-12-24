@@ -22,12 +22,14 @@
 
 #define WEST_NV 4                        /* voices */
 #define WEST_BLOCK 256u                  /* west_render's frames are a multiple of this (48 kHz: 5.3 ms) */
-#define WEST_PAGES 3
+#define WEST_PAGES 4
 #define WEST_LAYERS (WEST_PAGES + 2 * WEST_NV)   /* four faders each: the pages, each voice's own, each voice's timbre */
 #define WEST_NCHORD 4
 #define WEST_NWAVE 4
 #define WEST_NPATCH 8
-#define WEST_NOWN 5
+#define WEST_NOWN 12
+#define WEST_NOTE_LO 12                  /* a voice's own note, C0 */
+#define WEST_NOTE_HI 96                  /* C7 */
 #define WEST_ROOT_LO 26                  /* D1 */
 #define WEST_ROOT_HI 62                  /* D4 */
 
@@ -38,10 +40,20 @@ enum {
     W_EBB, W_PINGS, W_LOWCUT, W_HIGHCUT,        /* page 3, LOOP: for a feedback mixer */
     W_VOICE,                                    /* then each voice's own (TRACK n held): W_VOICE + 4 n + V_ */
     W_OWN = W_VOICE + 4 * WEST_NV,              /* and its own timbre: W_OWN + WEST_NOWN n + T_ */
-    W_NSET = W_OWN + WEST_NOWN * WEST_NV
+    W_DEEP = W_OWN + WEST_NOWN * WEST_NV,
+    W_MORPH = W_DEEP, W_FEEDBACK, W_CROSS, W_DRIVE,         /* page 4, DEEP */
+    W_FINE, W_FOLDMOVE, W_GATE,                             /* from an app only */
+    W_NSET
 };
+/* MORPH     the waveform on towards the next ones: sine, triangle, square, saw, round again
+ * FEEDBACK  the FM's modulator bending itself: brighter, then rough (heard with some FM)
+ * CROSS     each voice bends the next one's phase, the last the first's
+ * DRIVE     into the filter's overload
+ * FINE      the FM's ratio a little off its whole number: beating, then clang
+ * FOLDMOVE  the slope opening the folder, whatever SLOPES does
+ * GATE      what a closing voice loses: 0 loudness only, 0.5 both, 1 mostly brightness */
 /* a voice's own timbre: how far from the unit's it is, 0.5 not at all, 0 and 1 all the way down and up */
-enum { T_FOLD, T_FM, T_CUTOFF, T_RESONANCE, T_SYMMETRY };
+enum { T_FOLD, T_FM, T_CUTOFF, T_RESONANCE, T_SYMMETRY, T_MORPH, T_FEEDBACK, T_CROSS, T_DRIVE, T_FINE, T_FOLDMOVE, T_GATE };
 enum { V_LEVEL, V_RATIO, V_OCTAVE, V_PAN };
 enum { WAVE_SINE, WAVE_TRIANGLE, WAVE_SQUARE, WAVE_SAW };
 
@@ -63,6 +75,11 @@ void west_play(void);                    /* everything off (remembered), or back
 void west_chord(int c);                  /* 0 FIFTHS, 1 MINOR, 2 HARMONIC, 3 SUS */
 int west_chord_now(void);
 void west_root(int d);                   /* the root up (+) or down (-) d semitones */
+void west_note(int v, int note);         /* voice v's own note (MIDI's number), in tune with the root; -1: the chord's. A
+                                          * chord chosen puts every voice back in it */
+int west_note_now(int v);
+void west_key(int note);                 /* a key pressed: a free voice takes it, or the one that has had its own the
+                                          * longest; the same key again lets it go */
 int west_root_now(void);                 /* its MIDI note */
 void west_wave(int w);                   /* the voices' waveform, WAVE_ */
 int west_wave_now(void);

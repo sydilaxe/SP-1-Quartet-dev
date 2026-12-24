@@ -69,7 +69,7 @@ static void tables(void)
                     t[i] += a * tsine[(i * k) & (TN - 1u)];
             }
             for (i = 0; i <= TN; i++)
-                top = fabsf(t[i]) > top ? fabsf(t[i]) : top;
+                top = __builtin_fabsf(t[i]) > top ? __builtin_fabsf(t[i]) : top;
             for (i = 0; i <= TN; i++)
                 t[i] /= top;
         }
@@ -109,7 +109,8 @@ static const struct {
 
 static struct {
     float set[W_NSET], lean[W_NSET];
-    int chord, root, wave, patch, own_wave[NV];
+    int chord, root, wave, patch, own_wave[NV], note[NV];
+    uint32_t since[NV], turn;            /* when each voice was given its note */
     uint8_t on, kept;
 } st;
 /* what the render reads, each a word: set by the main loop, taken at a block's start */
@@ -121,8 +122,12 @@ static volatile int c_wave[NV];
 typedef struct {
     uint32_t pc, pm;                     /* the principal's and the modulator's phases */
     float hz, ou, slope;                 /* its pitch (gliding), its wander, its slope's turn */
-    const float *tab, *next;             /* its waveform; the one it is fading to */
-    float gnow, gnext, xf;
+    struct {                             /* two waveforms at once: sine or square, triangle or saw */
+        const float *tab, *next;         /* the table; the one it is fading to */
+        float gnow, gnext, xf;
+    } o[2];
+    float mix;                           /* how much of the second */
+    float fb, m1, m2, cross, drive;      /* the modulator's feedback and last two; CROSS; DRIVE */
     float env, gate;                     /* the swell, and the gate with everything on it */
     float idx, k, s, wet, al, ar;   /* where the last block's ramps ended */
     float G, res, inv, z[4];             /* the filter: its coefficients, its four poles */
@@ -139,6 +144,7 @@ static ping_t pg[NP];
 static float P[W_NSET];                  /* the settings, gliding */
 static float ebb_ph, ebb_g, ping_wait;
 static float dcl, dcr, peak;
+static float sent[NV][N];                /* what each voice bends the next with */
 static volatile float v_gate[NV], v_ping, v_peak;
 static struct { float l1, l2, r1, r2; } hp, lp;
 
@@ -206,20 +212,141 @@ INL float soft(float x)
     return x - 0.148148148f * x * x * x;
 }
 
-/* what voice n has of a page 1 or 2 setting: the unit's, and its own distance from it */
-static float has(int n, int s, int t) { return clampf(P[s] + (2.0f * P[W_OWN + WEST_NOWN * n + t] - 1.0f), 0.0f, 1.0f); }
+/* what voice n has of a timbre setting: the unit's, and its own distance from it */
+static const uint8_t OF[WEST_NOWN] = {W_FOLD, W_FM, W_CUTOFF, W_RESONANCE, W_SYMMETRY, W_MORPH, W_FEEDBACK, W_CROSS, W_DRIVE,
+                                      W_FINE, W_FOLDMOVE, W_GATE};
+static float has(int n, int t) { return clampf(P[OF[t]] + (2.0f * P[W_OWN + WEST_NOWN * n + t] - 1.0f), 0.0f, 1.0f); }
+
+/* the waveforms in a ring, sine, triangle, square, saw: where one is, as two tables and how much of the second */
+static float ring(float at, int *even, int *odd)
+{
+    int k = (int)at;
+    float f = at - (float)k;
+    k &= 3;
+    *even = k == 1 || k == 2 ? WAVE_SQUARE : WAVE_SINE;
+    *odd = k < 2 ? WAVE_TRIANGLE : WAVE_SAW;
+    return k & 1 ? 1.0f - f : f;
+}
+
+/* a voice's block in three passes over buf, each with few enough things to carry that the M4 keeps them in registers:
+ * the oscillators, the folder (in voice), the filter and the gate. tone's flags are constants where it is called, so
+ * what a voice doesn't use isn't there */
+static float buf[N], pace;               /* PACE as a stretch of time, 1 .. 1/30 */
+typedef struct {
+    uint32_t pc, pm, dc, dm;
+    float idx, didx, mix, dmix, fb, dfb, cross, dcross, dxf, m1, m2;
+} osc_t;
+INL void tone(voice_t *v, osc_t *o, const float *prev, const int first, const int second, const int fades, const int bends,
+              const int crosses)
+{
+    uint32_t i, pc = o->pc, pm = o->pm;
+    const uint32_t dc = o->dc, dm = o->dm;
+    const float didx = o->didx, dmix = o->dmix, dfb = o->dfb, dcross = o->dcross, dxf = o->dxf;
+    float vi = o->idx, vm = o->mix, vf = o->fb, vc = o->cross, m1 = o->m1, m2 = o->m2, xf0 = v->o[0].xf, xf1 = v->o[1].xf;
+    const int fade0 = fades && v->o[0].tab != v->o[0].next, fade1 = fades && v->o[1].tab != v->o[1].next;
+    const float *a = v->o[0].tab, *an = v->o[0].next, *b = v->o[1].tab, *bn = v->o[1].next;
+    const float ga = v->o[0].gnow, gan = v->o[0].gnext, gb = v->o[1].gnow, gbn = v->o[1].gnext;
+    for (i = 0; i < N; i++) {
+        uint32_t ph = pc;
+        float x = 0.0f, y, m;
+        if (bends) {
+            m = look(tsine, pm + (uint32_t)(int32_t)(vf * (m1 + m2)));
+            m2 = m1;
+            m1 = m;
+            vf += dfb;
+        } else {
+            m = look(tsine, pm);
+        }
+        if (crosses) {
+            ph += (uint32_t)(int32_t)(vc * prev[i]);
+            vc += dcross;
+        }
+        ph += (uint32_t)(int32_t)(vi * m);
+        pc += dc;
+        pm += dm;
+        vi += didx;
+        if (first) {
+            x = look(a, ph) * ga;
+            if (fade0) {
+                x += (look(an, ph) * gan - x) * xf0;
+                xf0 += dxf;
+            }
+        }
+        if (second) {
+            y = look(b, ph) * gb;
+            if (fade1) {
+                y += (look(bn, ph) * gbn - y) * xf1;
+                xf1 += dxf;
+            }
+            x = first ? x + (y - x) * vm : y;
+            vm += dmix;
+        }
+        buf[i] = x;
+    }
+    if (fade0)
+        v->o[0].xf = xf0;
+    if (fade1)
+        v->o[1].xf = xf1;
+    o->pc = pc;
+    o->pm = pm;
+    o->m1 = m1;
+    o->m2 = m2;
+}
+
+/* four trapezoidal poles and the feedback round them, solved at once; the overload; out by the gate and the place */
+static void poles(voice_t *v, float dG, float dres, float dinv, float ddrive, float dal, float dar, float *l, float *r)
+{
+    float vG = v->G, vres = v->res, vinv = v->inv, vd = v->drive, gl = v->al, gr = v->ar;
+    float z1 = v->z[0], z2 = v->z[1], z3 = v->z[2], z4 = v->z[3];
+    uint32_t i;
+    for (i = 0; i < N; i++) {
+        float x = buf[i], h, y, t;
+        vG += dG;
+        vres += dres;
+        vinv += dinv;
+        h = 1.0f - vG;
+        y = h * (((vG * z1 + z2) * vG + z3) * vG + z4);
+        x = soft((x * vd - vres * y) * vinv);
+        vd += ddrive;
+        t = vG * (x - z1);
+        x = t + z1;
+        z1 = x + t;
+        t = vG * (x - z2);
+        x = t + z2;
+        z2 = x + t;
+        t = vG * (x - z3);
+        x = t + z3;
+        z3 = x + t;
+        t = vG * (x - z4);
+        x = t + z4;
+        z4 = x + t;
+        buf[i] = x;
+        gl += dal;
+        gr += dar;
+        l[i] += x * gl;
+        r[i] += x * gr;
+    }
+    v->z[0] = z1;
+    v->z[1] = z2;
+    v->z[2] = z3;
+    v->z[3] = z4;
+}
 
 static void voice(int n, uint32_t on, int wave, float *l, float *r)
 {
-    const float FOLD = has(n, W_FOLD, T_FOLD), FM = has(n, W_FM, T_FM), CUTOFF = has(n, W_CUTOFF, T_CUTOFF);
-    const float RESONANCE = has(n, W_RESONANCE, T_RESONANCE), SYMMETRY = has(n, W_SYMMETRY, T_SYMMETRY);
+    const float FOLD = has(n, T_FOLD), FM = has(n, T_FM), CUTOFF = has(n, T_CUTOFF);
+    const float RESONANCE = has(n, T_RESONANCE), SYMMETRY = has(n, T_SYMMETRY);
+    const float MORPH = has(n, T_MORPH), FEEDBACK = has(n, T_FEEDBACK), CROSS = has(n, T_CROSS), DRIVE = has(n, T_DRIVE);
+    const float FINE = has(n, T_FINE), FOLDMOVE = has(n, T_FOLDMOVE), GATE = has(n, T_GATE);
     voice_t *v = &vo[n];
     const float step = 1.0f / (float)N;
     const float *own = &P[W_VOICE + 4 * n];
     float want = c_hz[n] * oct(n), f, c, sl, k, s, wet, idx, amp, pan, al, ar, G, res, inv, g, want_r = ratio(n);
-    float didx, dk, ds, dwet, dal, dar, dG, dres, dinv, xf, dxf;
+    float didx, dk, ds, dwet, dal, dar, dG, dres, dinv, dxf, mix, dmix, fb, dfb, cross, dcross, drive, ddrive, loud, slow;
+    int want_w[2];
+    const float *prev = sent[(n + NV - 1) % NV];
+    float *mine = sent[n];
     uint32_t i, dc, dm, pc = v->pc, pm = v->pm;
-    const float *tab, *nxt;
 
     /* the swell: 1.5 s in, 3 s out (the time to some two thirds), as slow at the start as a hand on a fader */
     v->env += ((on ? 1.0f : 0.0f) - v->env) * tau(on ? 1.5f : 3.0f);
@@ -227,20 +354,25 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
         v->env = v->gate = v->al = v->ar = v->z[0] = v->z[1] = v->z[2] = v->z[3] = 0.0f;
         v->hz = 0.0f;
         v_gate[n] = 0.0f;
+        for (i = 0; i < N; i++)
+            mine[i] = 0.0f;
         return;
     }
     if (v->hz == 0.0f) {                 /* from rest: in tune at once */
         v->hz = want;
-        v->tab = v->next = wave_table(wave, want);
-        v->gnow = v->gnext = WAVE_GAIN[wave];
-        v->xf = 0.0f;
+        v->mix = ring((float)wave + 3.0f * MORPH, &want_w[0], &want_w[1]);
+        for (i = 0; i < 2; i++) {
+            v->o[i].tab = v->o[i].next = wave_table(want_w[i], want);
+            v->o[i].gnow = v->o[i].gnext = WAVE_GAIN[want_w[i]];
+            v->o[i].xf = 0.0f;
+        }
         v->ratio = want_r;
     }
     v->ratio += (want_r - v->ratio) * tau(0.05f);
-    if (fabsf(want_r - v->ratio) < 1e-4f)
+    if (__builtin_fabsf(want_r - v->ratio) < 1e-4f)
         v->ratio = want_r;
     v->hz += (want - v->hz) * tau(0.25f);
-    if (fabsf(v->hz - want) < 0.0005f * want * 0.01f)
+    if (__builtin_fabsf(v->hz - want) < 0.0005f * want * 0.01f)
         v->hz = want;
 
     /* DRIFT: a slow wander, and the unit's own tuning; both squared away to nothing at the bottom */
@@ -249,7 +381,7 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
                       (1.0f / 1200.0f));
 
     /* the slope: up and down, 90 s .. 3 s a turn */
-    v->slope += un_pace[n] * BT / (90.0f * powf(1.0f / 30.0f, P[W_PACE]));
+    v->slope += un_pace[n] * BT / (90.0f * pace);
     if (v->slope >= 1.0f)
         v->slope -= 1.0f;
     sl = 0.5f - 0.5f * cosf(2.0f * PI * v->slope);           /* 0 .. 1 .. 0 */
@@ -259,9 +391,12 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
     v->gate += (c - v->gate) * tau(0.06f);
     c = v->gate;
     v_gate[n] = c;
+    /* GATE: from the middle down the brightness is spared, from the middle up the loudness */
+    slow = GATE < 0.5f ? 2.0f * GATE : 1.0f + 1.5f * (GATE - 0.5f);
+    loud = GATE > 0.5f ? c + (v->env - c) * 2.0f * (GATE - 0.5f) : c;
     /* the filter: 40 Hz .. 18 kHz over the fader, following the notes by half, closing with the gate by up to four
      * octaves; near the top it is simply open. RESONANCE's top tenth sings */
-    g = 40.0f * exp2f(8.8f * CUTOFF) * sqrtf(f * (1.0f / 110.0f)) * exp2f(-4.0f * (1.0f - c) * (1.0f - 0.5f * CUTOFF));
+    g = 40.0f * exp2f(8.8f * CUTOFF) * sqrtf(f * (1.0f / 110.0f)) * exp2f(-4.0f * slow * (1.0f - c) * (1.0f - 0.5f * CUTOFF));
     g = tanf(PI * clampf(g, 20.0f, 18000.0f) / FS);
     G = g / (1.0f + g);
     res = 4.4f * RESONANCE * (2.0f - RESONANCE) * (0.6f + 0.4f * RESONANCE);
@@ -270,29 +405,37 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
     inv = 1.0f / (1.0f + res * G * G * G * G);
 
     /* the timbre: the slope works the folder too */
-    k = clampf(FOLD * (1.0f - 0.6f * P[W_SLOPES] * (1.0f - sl)), 0.0f, 1.0f);
+    k = clampf(FOLD * (1.0f - 0.6f * P[W_SLOPES] * (1.0f - sl)) + 0.7f * FOLDMOVE * sl, 0.0f, 1.0f);
     wet = clampf(k * 10.0f, 0.0f, 1.0f);
     k = (1.0f + 6.5f * k) * (1.0f / (2.0f * PI));            /* in turns: 1 .. 7.5 radians, two folds and more */
     s = SYMMETRY * 0.25f;
     idx = FM * FM * 3.0f * (1.0f - 0.5f * P[W_SLOPES] * (1.0f - sl)) * 683565275.576f;   /* 2^32 / 2 pi */
-    amp = 0.92f * c * own[V_LEVEL] * own[V_LEVEL] * (1.0f + 0.2f * res);   /* (resonance thins the lows: some back) */
+    drive = 0.25f * (1.0f + 7.0f * DRIVE * DRIVE);
+    amp = 0.92f * loud * own[V_LEVEL] * own[V_LEVEL] * (1.0f + 0.2f * res);   /* (resonance thins the lows: some back) */
+    amp *= 1.0f / (1.0f + 1.6f * DRIVE * DRIVE);
+    fb = FEEDBACK * FEEDBACK * 0.55f * 683565275.576f;       /* to 1.1 radians, on the last two's sum */
+    cross = CROSS * CROSS * 12.0f * 683565275.576f;          /* (what is sent is a quarter size) */
     pan = 0.25f * PI * (1.0f + un_side * (2.0f * own[V_PAN] - 1.0f));
     al = amp * cosf(pan);
     ar = amp * sinf(pan);
 
-    /* a new waveform, or the same one for a new pitch: a crossfade of some 40 ms */
-    if (v->tab == v->next && wave_table(wave, want) != v->tab) {
-        v->next = wave_table(wave, want);
-        v->gnext = WAVE_GAIN[wave];
-        v->xf = 0.0f;
-    }
-    tab = v->tab;
-    nxt = v->next;
-    xf = v->xf;
+    /* a new waveform, or the same one for a new pitch: a crossfade of some 40 ms. MORPH and a waveform beside this one
+     * move the mix instead, no faster */
     dxf = step * 0.125f;
+    mix = ring((float)wave + 3.0f * MORPH, &want_w[0], &want_w[1]);
+    for (i = 0; i < 2; i++)
+        if ((i ? v->mix : 1.0f - v->mix) == 0.0f) {          /* (the one not heard: at once) */
+            v->o[i].tab = v->o[i].next = wave_table(want_w[i], want);
+            v->o[i].gnow = v->o[i].gnext = WAVE_GAIN[want_w[i]];
+        } else if (v->o[i].tab == v->o[i].next && wave_table(want_w[i], want) != v->o[i].tab) {
+            v->o[i].next = wave_table(want_w[i], want);
+            v->o[i].gnext = WAVE_GAIN[want_w[i]];
+            v->o[i].xf = 0.0f;
+        }
+    mix = v->mix + clampf(mix - v->mix, -0.125f, 0.125f);
 
     dc = (uint32_t)(f * (4294967296.0f / FS));
-    dm = (uint32_t)(f * v->ratio * (4294967296.0f / FS));
+    dm = (uint32_t)(f * v->ratio * (1.0f + 0.06f * FINE * FINE) * (4294967296.0f / FS));
     didx = (idx - v->idx) * step;
     dk = (k - v->k) * step;
     ds = (s - v->s) * step;
@@ -302,56 +445,51 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
     dG = (G - v->G) * step;
     dres = (res - v->res) * step;
     dinv = (inv - v->inv) * step;
+    dmix = (mix - v->mix) * step;
+    dfb = (fb - v->fb) * step;
+    dcross = (cross - v->cross) * step;
+    ddrive = (drive - v->drive) * step;
     {
-        float vi = v->idx, vk = v->k, vs = v->s, vw = v->wet, gl = v->al, gr = v->ar;
-        float vG = v->G, vres = v->res, vinv = v->inv, z1 = v->z[0], z2 = v->z[1], z3 = v->z[2], z4 = v->z[3];
-        const float g0 = v->gnow, g1 = v->gnext;
-        const int fade = tab != nxt, folds = v->wet > 0.0f || wet > 0.0f;
-        for (i = 0; i < N; i++) {
-            uint32_t ph = pc + (uint32_t)(int32_t)(vi * look(tsine, pm));
-            float x = look(tab, ph) * g0;
-            pc += dc;
-            pm += dm;
-            vi += didx;
-            if (fade) {
-                x += (look(nxt, ph) * g1 - x) * xf;
-                xf += dxf;
-            }
-            if (folds) {
-                x += vw * (sint(vk * x + vs) - x);
+        osc_t o = {pc, pm, dc, dm, v->idx, didx, v->mix, dmix, v->fb, dfb, v->cross, dcross, dxf, v->m1, v->m2};
+        const int first = v->mix < 1.0f || mix < 1.0f, second = v->mix > 0.0f || mix > 0.0f;
+        const int bends = v->fb > 0.0f || fb > 0.0f, crosses = v->cross > 0.0f || cross > 0.0f;
+        const int fades = (first && v->o[0].tab != v->o[0].next) || (second && v->o[1].tab != v->o[1].next);
+        if (fades)                       /* (now and then, for eight blocks) */
+            tone(v, &o, prev, 1, 1, 1, 1, 1);
+        else if (first && second)
+            if (crosses)
+                tone(v, &o, prev, 1, 1, 0, 1, 1);
+            else
+                tone(v, &o, prev, 1, 1, 0, 1, 0);
+        else
+            if (crosses)
+                tone(v, &o, prev, first, second, 0, 1, 1);
+            else if (bends)
+                tone(v, &o, prev, first, second, 0, 1, 0);
+            else
+                tone(v, &o, prev, first, second, 0, 0, 0);
+        pc = o.pc;
+        pm = o.pm;
+        v->m1 = o.m1;
+        v->m2 = o.m2;
+        if (v->wet > 0.0f || wet > 0.0f) {
+            float vk = v->k, vs = v->s, vw = v->wet;
+            for (i = 0; i < N; i++) {
+                float x = buf[i];
+                buf[i] = x + vw * (sint(vk * x + vs) - x);
                 vk += dk;
                 vs += ds;
                 vw += dwet;
             }
-            vG += dG;
-            vres += dres;
-            vinv += dinv;
-            {                            /* four trapezoidal poles and the feedback round them, solved at once */
-                float h = 1.0f - vG, y, t;
-                y = h * (((vG * z1 + z2) * vG + z3) * vG + z4);
-                x = soft((x * 0.25f - vres * y) * vinv);
-                t = vG * (x - z1);
-                x = t + z1;
-                z1 = x + t;
-                t = vG * (x - z2);
-                x = t + z2;
-                z2 = x + t;
-                t = vG * (x - z3);
-                x = t + z3;
-                z3 = x + t;
-                t = vG * (x - z4);
-                x = t + z4;
-                z4 = x + t;
-            }
-            gl += dal;
-            gr += dar;
-            l[i] += x * gl;
-            r[i] += x * gr;
         }
-        v->z[0] = z1;
-        v->z[1] = z2;
-        v->z[2] = z3;
-        v->z[3] = z4;
+        poles(v, dG, dres, dinv, ddrive, dal, dar, l, r);
+        /* what bends the next voice, if it wants it: this one as it left the filter, as loud as its gate */
+        {
+            int m = (n + 1) % NV;
+            if (has(m, T_CROSS) > 0.0f || vo[m].cross > 0.0f)
+                for (i = 0; i < N; i++)
+                    mine[i] = buf[i] * loud;
+        }
     }
     v->pc = pc;
     v->pm = pm;
@@ -364,13 +502,15 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
     v->G = G;
     v->res = res;
     v->inv = inv;
-    if (tab != nxt) {
-        v->xf = xf;
-        if (xf >= 0.9999f) {
-            v->tab = nxt;
-            v->gnow = v->gnext;
+    v->mix = mix;
+    v->fb = fb;
+    v->cross = cross;
+    v->drive = drive;
+    for (i = 0; i < 2; i++)
+        if (v->o[i].tab != v->o[i].next && v->o[i].xf >= 0.9999f) {
+            v->o[i].tab = v->o[i].next;
+            v->o[i].gnow = v->o[i].gnext;
         }
-    }
 }
 
 /* PINGS: from none, through a few a minute, to some five a second; on a held note, up to two octaves over it */
@@ -407,8 +547,8 @@ static void pings(uint32_t on, float *l, float *r)
                 p->on = 1;
                 p->ph = p->pm = 0u;
                 p->dp = (uint32_t)(hz * (4294967296.0f / FS));
-                p->c = 0.55f + 0.45f * fabsf(rndf(&rng));
-                p->kc = expf(-1.0f / (FS * (0.25f + 0.55f * fabsf(rndf(&rng)))));
+                p->c = 0.55f + 0.45f * __builtin_fabsf(rndf(&rng));
+                p->kc = expf(-1.0f / (FS * (0.25f + 0.55f * __builtin_fabsf(rndf(&rng)))));
                 pan = 0.25f * PI * (1.0f + 0.8f * rndf(&rng));
                 p->gl = 0.3f * cosf(pan);
                 p->gr = 0.3f * sinf(pan);
@@ -445,7 +585,7 @@ static void pings(uint32_t on, float *l, float *r)
 /* straight through up to 0.6, then bending toward 1: the drones stay pure, four full faders still never clip */
 INL float knee(float x)
 {
-    float a = fabsf(x), t;
+    float a = __builtin_fabsf(x), t;
     if (a <= 0.6f)
         return x;
     t = (a - 0.6f) * 2.5f;
@@ -461,18 +601,19 @@ static void block(float *l, float *r)
     float e, de, eb;
     for (i = 0; i < W_NSET; i++) {
         P[i] += (c_set[i] - P[i]) * g;
-        if (fabsf(P[i] - c_set[i]) < 1e-4f)
+        if (__builtin_fabsf(P[i] - c_set[i]) < 1e-4f)
             P[i] = c_set[i];
     }
     for (i = 0; i < N; i++)
         l[i] = r[i] = 0.0f;
+    pace = powf(1.0f / 30.0f, P[W_PACE]);
     for (n = 0; n < NV; n++)
         voice(n, (on >> n) & 1u, c_wave[n], l, r);
     pings(on, l, r);
 
     /* EBB: the whole sinks and comes back, three times slower than the slopes: what goes round in the mixer is left
      * alone for a while */
-    ebb_ph += un_pace[NV] * BT / (270.0f * powf(1.0f / 30.0f, P[W_PACE]));
+    ebb_ph += un_pace[NV] * BT / (270.0f * pace);
     if (ebb_ph >= 1.0f)
         ebb_ph -= 1.0f;
     eb = 1.0f - 0.86f * P[W_EBB] * (0.5f - 0.5f * cosf(2.0f * PI * ebb_ph));
@@ -488,7 +629,7 @@ static void block(float *l, float *r)
         e += de;
         x = knee(x - dcl) * e;
         y = knee(y - dcr) * e;
-        a = fabsf(x) > fabsf(y) ? fabsf(x) : fabsf(y);
+        a = __builtin_fabsf(x) > __builtin_fabsf(y) ? __builtin_fabsf(x) : __builtin_fabsf(y);
         peak = a > peak ? a : peak;
         l[i] = x;
         r[i] = y;
@@ -500,11 +641,11 @@ static void block(float *l, float *r)
     }
     v_peak = peak;
     if (P[W_LOWCUT] > 0.001f)
-        cut(&hp.l1, P[W_LOWCUT], 25.0f * powf(24.0f, P[W_LOWCUT]), 1, l, r);        /* 25 .. 600 Hz */
+        cut(&hp.l1, P[W_LOWCUT], 25.0f * exp2f(4.5849625f * P[W_LOWCUT]), 1, l, r);        /* 25 .. 600 Hz */
     else
         hp.l1 = hp.l2 = hp.r1 = hp.r2 = 0.0f;
     if (P[W_HIGHCUT] > 0.001f)
-        cut(&lp.l1, P[W_HIGHCUT], 16000.0f * powf(0.02f, P[W_HIGHCUT]), 0, l, r);   /* 16 kHz .. 320 Hz */
+        cut(&lp.l1, P[W_HIGHCUT], 16000.0f * exp2f(-5.6438562f * P[W_HIGHCUT]), 0, l, r);   /* 16 kHz .. 320 Hz */
     else
         lp.l1 = lp.l2 = lp.r1 = lp.r2 = 0.0f;
 }
@@ -517,12 +658,48 @@ void west_render(float *l, float *r, uint32_t n)
 }
 
 /* -------------------------------------------------------------- the brain --- */
+/* a key's pitch: just intonation from the root, so keys lock with the chord and each other */
+static float in_tune(int note, float root_hz)
+{
+    static const float JUST[12] = {1.0f, 1.0666667f, 1.125f, 1.2f, 1.25f, 1.3333333f, 1.40625f, 1.5f, 1.6f, 1.6666667f, 1.8f, 1.875f};
+    int d = note - st.root + 120;
+    return root_hz * JUST[d % 12] * exp2f((float)(d / 12 - 10));
+}
 static void notes(void)
 {
     int v;
     float hz = 440.0f * exp2f((float)(st.root - 69) * (1.0f / 12.0f));
     for (v = 0; v < NV; v++)
-        c_hz[v] = hz * CHORD[st.chord][v];
+        c_hz[v] = st.note[v] < 0 ? hz * CHORD[st.chord][v] : in_tune(st.note[v], hz);
+}
+void west_note(int v, int note)
+{
+    if (v < 0 || v >= NV || note > WEST_NOTE_HI || (note >= 0 && note < WEST_NOTE_LO))
+        return;
+    st.note[v] = note < 0 ? -1 : note;
+    st.since[v] = ++st.turn;
+    notes();
+}
+int west_note_now(int v) { return v >= 0 && v < NV ? st.note[v] : -1; }
+void west_key(int note)
+{
+    int v, best = 0;
+    uint32_t score = 0;
+    if (note < WEST_NOTE_LO || note > WEST_NOTE_HI)
+        return;
+    for (v = 0; v < NV; v++)
+        if ((st.on >> v & 1u) && st.note[v] == note) {
+            west_track(v);
+            return;
+        }
+    for (v = 0; v < NV; v++) {           /* the silent ones first, then the chord's, then the oldest; */
+        uint32_t s = (st.on >> v & 1u ? st.note[v] < 0 ? 0x80000000u : 0x40000000u : 0xC0000000u) + (st.turn - st.since[v]);
+        if (s > score)
+            score = s, best = v;
+    }
+    west_note(best, note);
+    if (!(st.on >> best & 1u))
+        west_track(best);
 }
 
 void west_init(void)
@@ -530,7 +707,7 @@ void west_init(void)
     static const voice_t zv;
     static const ping_t zp;
     static const float PLACE[NV] = {0.42f, 0.73f, 0.15f, 0.95f};
-    int i;
+    int i, k;
     tables();
     unit_init();
     for (i = 0; i < NV; i++) {
@@ -539,7 +716,11 @@ void west_init(void)
         vo[i].ou = 0.5f * rndf(&rng);
         vo[i].pc = rnd(&rng);
         vo[i].pm = rnd(&rng);
-        vo[i].tab = vo[i].next = tsine;
+        vo[i].o[0].tab = vo[i].o[0].next = vo[i].o[1].tab = vo[i].o[1].next = tsine;
+        vo[i].drive = 0.25f;
+        st.note[i] = -1;
+        for (k = 0; k < (int)N; k++)
+            sent[i][k] = 0.0f;
         v_gate[i] = 0.0f;
     }
     for (i = 0; i < NP; i++)
@@ -574,12 +755,14 @@ void west_init(void)
 int west_fader(int layer, int k)
 {
     int v = layer - WEST_PAGES;
-    return v < NV ? 4 * layer + k : W_OWN + WEST_NOWN * (v - NV) + k;
+    if (v < 0)
+        return (layer < 3 ? 4 * layer : W_DEEP) + k;
+    return v < NV ? W_VOICE + 4 * v + k : W_OWN + WEST_NOWN * (v - NV) + k;
 }
 float west_detent(int s, float x)
 {
     const float D = 0.03f;
-    if (s < W_OWN)
+    if ((s < W_OWN || s >= W_DEEP) && s != W_GATE)
         return x;
     return x < 0.5f - D ? x * (0.5f / (0.5f - D)) : x > 0.5f + D ? 1.0f - (1.0f - x) * (0.5f / (0.5f - D)) : 0.5f;
 }
@@ -621,7 +804,10 @@ void west_play(void)
 void west_chord(int c)
 {
     if (c >= 0 && c < WEST_NCHORD) {
+        int v;
         st.chord = c;
+        for (v = 0; v < NV; v++)
+            st.note[v] = -1;
         notes();
     }
 }
@@ -662,8 +848,10 @@ void west_patch(int i)
     st.patch = i;
     for (k = 0; k < NV; k++)
         st.own_wave[k] = -1;
-    for (k = W_OWN; k < W_NSET; k++)
+    for (k = W_OWN; k < W_OWN + WEST_NOWN * NV; k++)
         west_set(k, 0.5f);
+    for (k = W_DEEP; k < W_NSET; k++)
+        west_set(k, k == W_GATE ? 0.5f : 0.0f);
     west_wave(PATCH[i].wave);
     for (k = 0; k < 8; k++)
         west_set(W_FOLD + k, u7(PATCH[i].set[k]));

@@ -10,6 +10,8 @@ void bench_init(void)
     west_wave(BENCH_WAVE);
     for (int i = 0; i < W_VOICE; i++)
         west_set(i, 0.9f);
+    for (int i = W_DEEP; i < W_NSET; i++)
+        west_set(i, BENCH_DEEP * 0.9f + (i == W_GATE && !BENCH_DEEP ? 0.5f : 0.0f));
     west_play();
 }
 void bench_block(void) { west_render(L, R, WEST_BLOCK); }

@@ -1,7 +1,12 @@
 # Quartet
 
-West-coast drones for the Teenage Engineering SP-1. Made for several units at once, each into its own channel of a
-feedback mixer: flash the same file on all of them and put them anywhere.
+West-coast drones for the Teenage Engineering SP-1. Flash the same file on every unit and put them anywhere:
+
+- **One SP-1 on its own.** Everything is on its faders and buttons.
+- **Any number of SP-1s**, each into its own channel of a feedback mixer. No cables between them, no sync, no roles: each
+  has a character of its own from its chip, so they never move as one.
+- **One to four SP-1s on a TrimUI Brick Pro**, whose sticks, macros and MIDI keyboard play them as one instrument:
+  [Trimui-SP-1Quartet-dev](https://github.com/sydilaxe/Trimui-SP-1Quartet-dev). Optional: nothing here needs it.
 
 > **Not yet run on a real SP-1.** It builds, the engine passes its tests, and the platform code is SP-1Drone's, but
 > this binary has not been on hardware. Try it on one unit first, with the volume low.
@@ -23,6 +28,7 @@ waveform. The filter models the behaviour (four poles, soft overload, self-oscil
 | **Page 1 · TONE** | FOLD | FM | CUTOFF | RESONANCE |
 | **Page 2 · MOTION** | SLOPES (depth) | PACE (90 s to 3 s) | DRIFT | SYMMETRY (of the fold) |
 | **Page 3 · LOOP** | EBB | PINGS | LOW CUT | HIGH CUT |
+| **Page 4 · DEEP** | MORPH | FEEDBACK | CROSS | DRIVE |
 | **TRACK n held** | that voice's LEVEL | FM RATIO (1/2 to 5) | OCTAVE (-1, 0, +1) | PAN |
 | **TRACK n held, after >>** | that voice's FOLD | FM | CUTOFF | RESONANCE |
 
@@ -41,6 +47,10 @@ waveform. The filter models the behaviour (four poles, soft overload, self-oscil
 | FUNCTION + VOL + / - | root, a semitone (D1 to D4; starts on D2) |
 | FUNCTION, hold | on (1.5 s), off (2.5 s) |
 | TRACK 1 + 4, hold 3 s | bootloader |
+
+**DEEP** is off at the bottom of its faders. MORPH takes the waveform on towards the next ones (sine, triangle, square,
+saw, and round). FEEDBACK bends the FM's modulator with itself, brighter and then rough; it needs some FM. CROSS has each
+voice bend the next one's phase. DRIVE pushes the filter into its overload.
 
 A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
 voice back in the middle.
@@ -62,7 +72,10 @@ Units are told apart by their chips' factory IDs: each has its own drift, slopes
 
 ## With an app over USB
 
-Optional: everything above works on the SP-1 alone. Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
+Optional: everything above works on the SP-1 alone. **A MIDI keyboard** through any USB host plays it: a key swells a
+voice in and the same key lets it go, tuned in just intonation from the root. A chord button takes the voices back.
+
+Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
 read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
 too. The faders and buttons keep working. An app's sticks *lean* on a
 setting without moving it: the fader sets the sound, the stick shifts it from there, both at once. If an app moves the

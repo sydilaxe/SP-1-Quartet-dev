@@ -5,12 +5,15 @@ macOS, Windows, iOS and Android need no driver. The unit is `link/link.c`; `test
 
 ## Settings, both ways
 
-Control changes. The unit takes them on channels 1 to 6 and sends them on channel 1 (each voice's timbre: below). It sends what changed at its
+Control changes. The unit takes them on channels 1 to 6 and sends them on channel 1 (each voice's own: below). It sends what changed at its
 own controls, and corrects a value it could not take. It does not echo what it took.
 
 | CC | What | Value |
 |---|---|---|
 | 7 | volume | 0-127 (21 steps) |
+| 12-15 | MORPH, FEEDBACK, CROSS, DRIVE | 0-127 |
+| 16, 17 | FINE (the FM ratio off its whole number), FOLDMOVE (the slope on the folder) | 0-127 |
+| 18 | GATE: what a closing voice loses | 0 loudness, 64 both, 127 mostly brightness |
 | 20-23 | FOLD, FM, CUTOFF, RESONANCE | 0-127 |
 | 24-27 | SLOPES, PACE, DRIFT, SYMMETRY | 0-127 |
 | 28-31 | EBB, PINGS, LOW CUT, HIGH CUT | 0-127 |
@@ -29,19 +32,28 @@ On channel 11 for voice 1, 12, 13 and 14 for the others, both ways, with the uni
 
 | CC | What | Value |
 |---|---|---|
+| 12-18 | MORPH, FEEDBACK, CROSS, DRIVE, FINE, FOLDMOVE, GATE | the same way |
 | 20-23, 27 | FOLD, FM, CUTOFF, RESONANCE, SYMMETRY | how far from the unit's: 64 the same, 0 all the way down, 127 up |
 | 85 | waveform | 0 the unit's, 1 sine, 2 triangle, 3 square, 4 saw |
+| 90 | its own note | 0 the chord's, or 12 to 96: tuned in just intonation from the root |
 
-A patch puts them back to 64 and 0. SYMMETRY has no fader of its own on the SP-1; the rest do.
+A patch puts the timbres back to 64 and the waveforms to 0; a chord puts the notes back to 0. The SP-1's own faders reach
+a voice's FOLD, FM, CUTOFF and RESONANCE; the rest of its timbre is an app's.
+
+## Keys, to the unit
+
+- On channels 1 to 6 the unit shares notes among its voices: a note on swells a free voice in (or takes the one that has
+  had its note the longest); the same note again lets it go. Note offs are passed by: it is a drone.
+- On channels 11 to 14, a voice each: it sounds while the note is held.
 
 ## Leans, app to unit
 
 For sticks. A lean pushes a setting away from where its fader has it and leaves the setting alone: the fader keeps
 working under it with no pick-up, and at 0 the sound is the fader's again. The two add, and stop at the ends.
 
-On channel 15, the settings' own CC numbers, 64 the middle (no lean), 0 all the way down, 127 up. CC 20-31 take a
-second, fine half on CC 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 can take the coarse one
-alone. A voice's timbre leans on channels 7 to 10 (voices 1 to 4), CC 20-23 and 27, the same way; the same push does the
+On channel 15, the settings' own CC numbers, 64 the middle (no lean), 0 all the way down, 127 up. CC 12-18 and 20-31
+take a second, fine half on CC 44-50 and 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 can take the coarse one
+alone. A voice's timbre leans on channels 7 to 10 (voices 1 to 4), CC 12-18, 20-23 and 27, the same way; the same push does the
 same to a voice as to the unit. CC 123 on channel 15 stands everything up. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
 
 ## Who is who
@@ -52,6 +64,7 @@ SysEx, `F0 7D 51 <what> ... F7` (7D: the non-commercial maker's number).
 |---|---|---|
 | HELLO, app to unit | `F0 7D 51 01 F7` | the unit answers I AM, then every setting |
 | I AM, unit to app | `F0 7D 51 02 <version> <5 bytes> F7` | the unit's 32-bit number in sevens, top first |
+| WHERE, app to unit | `F0 7D 51 04 F7` | every light flashes for a second and a half: which one is this |
 | HERE, app to unit | `F0 7D 51 03 F7` | once a second; the meters stop 4 s after the last |
 
 The number is from the chip's factory ID and never changes, so an app can keep a name or a place for each unit

@@ -297,8 +297,60 @@ int main(int argc, char **argv)
         for (ok = 1, i = 0; i <= 1000; i++) { float x = i / 1000.0f, y = west_detent(W_OWN, x), z = west_detent(W_OWN, x + 0.001f); ok &= z >= y - 1e-6f && y >= 0 && y <= 1; }
         ok &= west_detent(W_OWN, 0.52f) == 0.5f && west_detent(W_OWN, 1) == 1 && west_detent(W_FOLD, 0.52f) == 0.52f;
         for (i = 0; i < WEST_LAYERS * 4; i++) ok &= west_fader(i / 4, i % 4) < W_NSET;
-        ok &= west_fader(3, 0) == W_VOICE && west_fader(6, 3) == W_OWN - 1 && west_fader(8, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
+        ok &= west_fader(3, 0) == W_MORPH && west_fader(4, 0) == W_VOICE && west_fader(7, 3) == W_OWN - 1 && west_fader(9, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
         check(ok, "faders: every layer's, a rest in the middle of a voice's timbre", "");
+    }
+    {                                    /* the deep timbres: heard, steady, no click as they move */
+        static const struct { const char *n; int s; float base[4]; } D[] = {
+            {"MORPH", W_MORPH, {0, 0, 0.9f, 0}}, {"FEEDBACK", W_FEEDBACK, {0, 0.6f, 0.9f, 0}}, {"CROSS", W_CROSS, {0, 0, 0.9f, 0}},
+            {"DRIVE", W_DRIVE, {0.2f, 0, 0.6f, 0.3f}}, {"FINE", W_FINE, {0, 0.5f, 0.9f, 0}}, {"FOLDMOVE", W_FOLDMOVE, {0, 0, 0.9f, 0}},
+            {"GATE", W_GATE, {0.4f, 0, 0.6f, 0}}};
+        static float a[48000 * 4];
+        for (i = 0; i < 7; i++) {
+            double diff = 0, e = 0;
+            float step = 0;
+            st_t q;
+            long k, n;
+            char nm[64];
+            fresh();
+            for (j = 0; j < 4; j++) west_set(j, D[i].base[j]);
+            west_set(W_SLOPES, 0.8f); west_set(W_PACE, 1); west_set(W_DRIFT, 0); west_set(W_EBB, 0);
+            west_play(); run(4);
+            n = BN < 48000 * 4 ? BN : 48000 * 4;
+            memcpy(a, BL, n * 4);
+            fresh();
+            for (j = 0; j < 4; j++) west_set(j, D[i].base[j]);
+            west_set(W_SLOPES, 0.8f); west_set(W_PACE, 1); west_set(W_DRIFT, 0); west_set(W_EBB, 0);
+            west_set(D[i].s, 1);
+            west_play(); q = run(4);
+            for (k = n / 2; k < n; k++) diff += (BL[k] - a[k]) * (BL[k] - a[k]), e += a[k] * a[k];
+            for (j = 0; j <= 40; j++) { st_t z; west_set(D[i].s, j % 2 ? 0.0f : j / 40.0f); z = run(0.05); step = fmaxf(step, z.step); q.bad |= z.bad; q.peak = fmaxf(q.peak, z.peak); }
+            snprintf(d, sizeof d, "(differs by %.1f dB, peak %.2f, largest step %.3f)", 10 * log10(diff / e), q.peak, step);
+            snprintf(nm, sizeof nm, "deep: %s", D[i].n);
+            check(diff > e * 0.01 && !q.bad && q.peak < 0.98f && step < 0.25f, nm, d);
+        }
+    }
+    {                                    /* notes: in tune with the root, shared out, let go */
+        int n, on;
+        fresh();
+        west_key(38); west_key(45); west_key(50); west_key(54);
+        for (ok = 1, i = 0; i < 4; i++) ok &= west_voice_on(i) != 0;
+        ok &= west_note_now(0) == 38 && west_note_now(3) == 54;
+        west_key(57);                    /* a fifth: the oldest gives way */
+        ok &= west_note_now(0) == 57 && west_note_now(1) == 45;
+        west_key(45);                    /* again: let go; then the free voice is taken */
+        ok &= !west_voice_on(1);
+        west_key(60);
+        ok &= west_note_now(1) == 60 && west_voice_on(1);
+        west_chord(1);
+        for (on = n = i = 0; i < 4; i++) n += west_note_now(i) < 0, on += west_voice_on(i) != 0;
+        west_note(2, 200); west_note(9, 40); west_key(3);
+        check(ok && n == 4 && on == 4 && west_note_now(2) == -1, "keys: shared out, the oldest gives way, a chord takes them back", "");
+        fresh(); west_patch(0); west_note(0, 57); west_track(0); run(3);
+        {                                /* A3 over D2: 3:2 two octaves up of D's 73.416: 220.25 Hz just */
+            long k; int z = 0; for (k = BN - FS; k < BN; k++) z += BL[k - 1] < 0 && BL[k] >= 0;
+            snprintf(d, sizeof d, "(%d Hz)", z); check(z >= 219 && z <= 222, "keys: just, from the root", d);
+        }
     }
     printf("PASS: %d failed\n", fails);
     return fails != 0;

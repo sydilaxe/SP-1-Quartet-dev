@@ -20,7 +20,9 @@ static bool sendp(const uint8_t p[4])
 }
 static int volume(int s) { if (s >= 0) vol = s; return vol; }
 static void mv(int s) { moved = s; }
-static const struct link_io IO = {sendp, volume, mv};
+static int shown;
+static void show(void) { shown++; }
+static const struct link_io IO = {sendp, volume, mv, show};
 static void c(int n, int v) { uint8_t p[4] = {0x0B, 0xB0, n, v}; link_packet(p); }
 static void ln(int n, int v) { uint8_t p[4] = {0x0B, 0xBE, n, v}; link_packet(p); }
 static void ch(int h, int n, int v) { uint8_t p[4] = {0x0B, 0xB0 | (h - 1), n, v}; link_packet(p); }
@@ -35,10 +37,10 @@ int main(void)
     clear(); hello(1); turns(1, &t);
     id = (uint32_t)sx[5] << 28 | sx[6] << 21 | sx[7] << 14 | sx[8] << 7 | sx[9];
     check(sxn == 11 && sx[0] == 0xF0 && sx[3] == 2 && sx[10] == 0xF7 && id == 0xDEADBEEFu, "hello: the unit says which it is");
-    turns(10, &t);
+    turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
-    for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][85] == 0;
-    check(n == 41 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
+    check(n == 48 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -79,6 +81,15 @@ int main(void)
     turns(500, &t); check(west_leaning(W_OWN + WEST_NOWN + T_CUTOFF) == 0 && west_voice_wave_now(1) == WAVE_SAW, "the app gone: its leans too; its settings stay");
     west_patch(1); turns(20, &t);
     check(west_voice_wave_now(1) == -1 && vcc[1][20] == 64 && vcc[1][85] == 0, "a patch: every voice the unit's again, and the app told");
+    west_chord(0); c(123, 0); turns(20, &t); clear();
+    c(14, 90); ln(14, 80); ln(46, 0); ch(13, 14, 70); turns(3, &t);
+    check(fabsf(west_get(W_CROSS) - 90 / 127.0f) < 1e-6f && west_leaning(W_CROSS) == 0.25f && west_get(W_OWN + 2 * WEST_NOWN + T_CROSS) == 70 / 128.0f, "the deep timbres: a unit's, a voice's, a lean");
+    { uint8_t on1[4] = {9, 0x90, 60, 100}, on2[4] = {9, 0x9C, 64, 90}, off2[4] = {8, 0x8C, 64, 0}; int a, b, k;
+      clear(); link_packet(on1); for (k = 0; k < 3 && west_note_now(k) != 60; k++); a = west_note_now(k) == 60 && west_voice_on(k); link_packet(on1); a &= !west_voice_on(k);
+      link_packet(on2); b = west_note_now(2) == 64 && west_voice_on(2); turns(3, &t); b &= vcc[2][90] == 64 && cc[82] == 127 && (k == 2 || vcc[k][90] == 60); link_packet(off2); b &= !west_voice_on(2);
+      check(a, "a key: a voice swells in, again lets it go"); check(b, "a key on a voice's channel: held, and the app told"); }
+    ch(12, 90, 52); ch(12, 90, 0); check(west_note_now(1) == -1, "a voice's note, and back to the chord");
+    hello(4); check(shown == 1, "which one is this: the lights");
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }

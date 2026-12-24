@@ -12,7 +12,8 @@ struct link_io {
     bool (*send)(const uint8_t pkt[4]);  /* a USB MIDI packet to the host; false: no room, or no host: try later */
     int (*volume)(int set);              /* the output volume in steps, 0..20; set >= 0 sets it; what it is now */
     void (*moved)(int setting);          /* the app moved a fader's setting (west.h's number): it needs pick-up; -1: a
-                                          * patch did, on pages 1 and 2 and every voice */
+                                          * patch did, on every page and voice */
+    void (*show)(void);                  /* the app asks which one this is: flash */
 };
 
 void link_init(const struct link_io *io, uint32_t unit);

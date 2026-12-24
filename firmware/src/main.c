@@ -19,19 +19,20 @@
  *                          page 1 TONE    FOLD, FM, CUTOFF, RESONANCE
  *                          page 2 MOTION  SLOPES, PACE, DRIFT, SYMMETRY
  *                          page 3 LOOP    EBB, PINGS, LOW CUT, HIGH CUT (for a feedback mixer)
+ *                          page 4 DEEP    MORPH, FEEDBACK (of the FM), CROSS (each voice bending the next), DRIVE
  *   FWD (>>) / RWD (<<)  next / previous page
  *   VOL + / VOL -        output volume (the jack and the speaker; USB has its own level), 3 dB steps
  *   FUNCTION held, and:  FWD / RWD the next / previous of 8 patches; VOL + / VOL - the root a semitone (D1 .. D4);
  *                        TRACK 1-4 the chord: FIFTHS, MINOR, HARMONIC, SUS; PLAY the waveform: sine, triangle, square,
  *                        saw
  *   FUNCTION, hold       power on (1.5 s) / power off (2.5 s, used alone)
- *   USB MIDI             an app can move and read all of it (docs/link.md)
+ *   USB MIDI             an app can move and read all of it, and keys play it (docs/link.md)
  *   TRACK 1 + 4, hold 3 s: reset into the bootloader for flashing
  *
  * Lights
  *   track lights         how open each voice's gate is. For 1.5 s after a page or patch change, and while a TRACK
  *                        button is held: the four settings, blinking until their faders pick them up
- *   status lights        for a moment after a change: the page (1 to 3 lit), the volume (a bar), the root (a bar), or
+ *   status lights        for a moment after a change: the page (1 to 4 lit), the volume (a bar), the root (a bar), or
  *                        the patch (1-4 one light, 5-8 one light dark), the chord or the waveform (one light;
  *                        all four: a voice back on the unit's waveform);
  *                        otherwise the output's level, the pings flashing over it
@@ -853,7 +854,9 @@ static void link_moved(int s)
 	for (int k = 0; k < 4; k++)
 		if (s == west_fader(ui.layer, k)) { ui.caught[k] = false; ui.side[k] = 0; }
 }
-static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved };
+static int64_t g_show_until;   /* the app asked which SP-1 this is: every light, on and off */
+static void link_show(void) { g_show_until = k_uptime_get() + 1500; }
+static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved, .show = link_show };
 
 int main(void)
 {
@@ -1130,6 +1133,13 @@ int main(void)
 				led_set(g_sta_duty, i, (int)(t * t * 60.0f) + (int)(g * g * LED_DIM));
 			}
 		}
+
+		if (now < g_show_until)
+			for (int i = 0; i < 4; i++) {
+				int v = (now / 125) & 1 ? LED_DIM : 0;
+				led_set(g_trk_duty, i, v);
+				led_set(g_sta_duty, i, v);
+			}
 
 		if (now >= stat_next) {
 			stat_next = now + 1000;
