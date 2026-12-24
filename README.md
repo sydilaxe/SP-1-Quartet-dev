@@ -8,8 +8,8 @@ West-coast drones for the Teenage Engineering SP-1. Flash the same file on every
 - **One to four SP-1s on a TrimUI Brick Pro**, whose sticks, macros and MIDI keyboard play them as one instrument:
   [Trimui-SP-1Quartet-dev](https://github.com/sydilaxe/Trimui-SP-1Quartet-dev). Optional: nothing here needs it.
 
-> **Early days on hardware.** It has been played on one real SP-1, on its own. Keeping sounds through power off, USB and
-> several units together are tested only on a desktop so far. Try it on one unit first, with the volume low.
+> **Early days on hardware.** Earlier builds have been played on a real SP-1 on its own, and as two units from a Brick Pro
+> with a MIDI keyboard. Try it on one unit first, with the volume low.
 
 ## The sound
 
@@ -112,8 +112,13 @@ Connected to a host, a unit does not charge its battery. From a plain charger it
 ## Flashing
 
 [Solderless updater](https://solderless.engineering) in Chrome or Edge: hold TRACK 1 + TRACK 4 while plugging in USB,
-choose `quartet.bin`, flash, replug. The same hold always gets back to the bootloader. The original Teenage Engineering
+choose `quartet.bin` from the [latest release](../../releases/latest), flash, replug. The same hold always gets back to the bootloader. The original Teenage Engineering
 firmware can't be read off the SP-1 or put back this way.
+
+## Releasing
+
+Put the new number in `VERSION`, then push a tag of the same number, `v0.1.0`, or run the workflow with it. GitHub tests,
+builds and checks `quartet.bin` and publishes it.
 
 ## Building
 
