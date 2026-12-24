@@ -6,7 +6,6 @@
 #include <stdint.h>
 
 #define LINK_VERSION 1
-#define LINK_NSTATE 38                   /* the numbers a unit keeps in step with the app */
 
 /* what the platform gives */
 struct link_io {

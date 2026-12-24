@@ -23,10 +23,11 @@
 #define WEST_NV 4                        /* voices */
 #define WEST_BLOCK 256u                  /* west_render's frames are a multiple of this (48 kHz: 5.3 ms) */
 #define WEST_PAGES 3
-#define WEST_LAYERS (WEST_PAGES + WEST_NV)   /* four faders each: the pages, then each voice's own */
+#define WEST_LAYERS (WEST_PAGES + 2 * WEST_NV)   /* four faders each: the pages, each voice's own, each voice's timbre */
 #define WEST_NCHORD 4
 #define WEST_NWAVE 4
 #define WEST_NPATCH 8
+#define WEST_NOWN 5
 #define WEST_ROOT_LO 26                  /* D1 */
 #define WEST_ROOT_HI 62                  /* D4 */
 
@@ -36,14 +37,20 @@ enum {
     W_SLOPES, W_PACE, W_DRIFT, W_SYMMETRY,      /* page 2, MOTION */
     W_EBB, W_PINGS, W_LOWCUT, W_HIGHCUT,        /* page 3, LOOP: for a feedback mixer */
     W_VOICE,                                    /* then each voice's own (TRACK n held): W_VOICE + 4 n + V_ */
-    W_NSET = W_VOICE + 4 * WEST_NV
+    W_OWN = W_VOICE + 4 * WEST_NV,              /* and its own timbre: W_OWN + WEST_NOWN n + T_ */
+    W_NSET = W_OWN + WEST_NOWN * WEST_NV
 };
+/* a voice's own timbre: how far from the unit's it is, 0.5 not at all, 0 and 1 all the way down and up */
+enum { T_FOLD, T_FM, T_CUTOFF, T_RESONANCE, T_SYMMETRY };
 enum { V_LEVEL, V_RATIO, V_OCTAVE, V_PAN };
 enum { WAVE_SINE, WAVE_TRIANGLE, WAVE_SQUARE, WAVE_SAW };
 
 void west_unit(uint32_t id);             /* which SP-1 this is, before west_init: any number; the same one always
                                           * plays the same */
 void west_init(void);                    /* silent, every setting at its start */
+
+int west_fader(int layer, int k);         /* the setting on fader k, 0..3 */
+float west_detent(int s, float x);       /* a fader's place as its setting takes it: a voice's timbre rests in the middle */
 
 float west_get(int s);
 void west_set(int s, float x);
@@ -59,8 +66,10 @@ void west_root(int d);                   /* the root up (+) or down (-) d semito
 int west_root_now(void);                 /* its MIDI note */
 void west_wave(int w);                   /* the voices' waveform, WAVE_ */
 int west_wave_now(void);
-void west_patch(int i);                  /* a starting point for pages 1 and 2, the FM ratios and the waveform;
-                                          * wraps */
+void west_voice_wave(int v, int w);       /* voice v's own waveform, WAVE_, or -1: the unit's */
+int west_voice_wave_now(int v);
+void west_patch(int i);                  /* a starting point for pages 1 and 2, the FM ratios and the waveform,
+                                          * every voice's timbre the unit's again; wraps */
 int west_patch_now(void);
 const char *west_patch_name(int i);
 

@@ -24,11 +24,14 @@ waveform. The filter models the behaviour (four poles, soft overload, self-oscil
 | **Page 2 · MOTION** | SLOPES (depth) | PACE (90 s to 3 s) | DRIFT | SYMMETRY (of the fold) |
 | **Page 3 · LOOP** | EBB | PINGS | LOW CUT | HIGH CUT |
 | **TRACK n held** | that voice's LEVEL | FM RATIO (1/2 to 5) | OCTAVE (-1, 0, +1) | PAN |
+| **TRACK n held, after >>** | that voice's FOLD | FM | CUTOFF | RESONANCE |
 
 | Buttons | |
 |---|---|
 | TRACK 1-4, tap | voice on (swells in) or off (fades) |
 | TRACK 1-4, hold | the faders are that voice's |
+| TRACK n held + >> / << | its timbre on the faders / back to its level, ratio, octave and pan |
+| TRACK n held + VOL + / - | its own waveform: the unit's (all four lights), sine, triangle, square, saw |
 | PLAY | everything off, or back on |
 | >> / << | next / previous page |
 | VOL + / - | volume |
@@ -38,6 +41,9 @@ waveform. The filter models the behaviour (four poles, soft overload, self-oscil
 | FUNCTION + VOL + / - | root, a semitone (D1 to D4; starts on D2) |
 | FUNCTION, hold | on (1.5 s), off (2.5 s) |
 | TRACK 1 + 4, hold 3 s | bootloader |
+
+A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
+voice back in the middle.
 
 After a page or patch change a light blinks until its fader reaches the stored value, so nothing jumps. Nothing is
 saved at power off.
@@ -56,7 +62,7 @@ Units are told apart by their chips' factory IDs: each has its own drift, slopes
 
 ## With an app over USB
 
-Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
+Optional: everything above works on the SP-1 alone. Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
 read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
 too. The faders and buttons keep working. An app's sticks *lean* on a
 setting without moving it: the fader sets the sound, the stick shifts it from there, both at once. If an app moves the

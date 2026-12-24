@@ -109,13 +109,13 @@ static const struct {
 
 static struct {
     float set[W_NSET], lean[W_NSET];
-    int chord, root, wave, patch;
+    int chord, root, wave, patch, own_wave[NV];
     uint8_t on, kept;
 } st;
 /* what the render reads, each a word: set by the main loop, taken at a block's start */
 static volatile float c_set[W_NSET] /* the setting and its lean */, c_hz[NV];
 static volatile uint32_t c_on;
-static volatile int c_wave;
+static volatile int c_wave[NV];
 
 /* ----------------------------------------------------------------- voices --- */
 typedef struct {
@@ -206,8 +206,13 @@ INL float soft(float x)
     return x - 0.148148148f * x * x * x;
 }
 
+/* what voice n has of a page 1 or 2 setting: the unit's, and its own distance from it */
+static float has(int n, int s, int t) { return clampf(P[s] + (2.0f * P[W_OWN + WEST_NOWN * n + t] - 1.0f), 0.0f, 1.0f); }
+
 static void voice(int n, uint32_t on, int wave, float *l, float *r)
 {
+    const float FOLD = has(n, W_FOLD, T_FOLD), FM = has(n, W_FM, T_FM), CUTOFF = has(n, W_CUTOFF, T_CUTOFF);
+    const float RESONANCE = has(n, W_RESONANCE, T_RESONANCE), SYMMETRY = has(n, W_SYMMETRY, T_SYMMETRY);
     voice_t *v = &vo[n];
     const float step = 1.0f / (float)N;
     const float *own = &P[W_VOICE + 4 * n];
@@ -256,20 +261,20 @@ static void voice(int n, uint32_t on, int wave, float *l, float *r)
     v_gate[n] = c;
     /* the filter: 40 Hz .. 18 kHz over the fader, following the notes by half, closing with the gate by up to four
      * octaves; near the top it is simply open. RESONANCE's top tenth sings */
-    g = 40.0f * exp2f(8.8f * P[W_CUTOFF]) * sqrtf(f * (1.0f / 110.0f)) * exp2f(-4.0f * (1.0f - c) * (1.0f - 0.5f * P[W_CUTOFF]));
+    g = 40.0f * exp2f(8.8f * CUTOFF) * sqrtf(f * (1.0f / 110.0f)) * exp2f(-4.0f * (1.0f - c) * (1.0f - 0.5f * CUTOFF));
     g = tanf(PI * clampf(g, 20.0f, 18000.0f) / FS);
     G = g / (1.0f + g);
-    res = 4.4f * P[W_RESONANCE] * (2.0f - P[W_RESONANCE]) * (0.6f + 0.4f * P[W_RESONANCE]);
+    res = 4.4f * RESONANCE * (2.0f - RESONANCE) * (0.6f + 0.4f * RESONANCE);
     /* (no whistling where only tweeters and the mixer's feedback would hear it) */
-    res *= 1.0f - 0.8f * clampf((P[W_CUTOFF] - 0.8f) * 5.0f, 0.0f, 1.0f);
+    res *= 1.0f - 0.8f * clampf((CUTOFF - 0.8f) * 5.0f, 0.0f, 1.0f);
     inv = 1.0f / (1.0f + res * G * G * G * G);
 
     /* the timbre: the slope works the folder too */
-    k = clampf(P[W_FOLD] * (1.0f - 0.6f * P[W_SLOPES] * (1.0f - sl)), 0.0f, 1.0f);
+    k = clampf(FOLD * (1.0f - 0.6f * P[W_SLOPES] * (1.0f - sl)), 0.0f, 1.0f);
     wet = clampf(k * 10.0f, 0.0f, 1.0f);
     k = (1.0f + 6.5f * k) * (1.0f / (2.0f * PI));            /* in turns: 1 .. 7.5 radians, two folds and more */
-    s = P[W_SYMMETRY] * 0.25f;
-    idx = P[W_FM] * P[W_FM] * 3.0f * (1.0f - 0.5f * P[W_SLOPES] * (1.0f - sl)) * 683565275.576f;   /* 2^32 / 2 pi */
+    s = SYMMETRY * 0.25f;
+    idx = FM * FM * 3.0f * (1.0f - 0.5f * P[W_SLOPES] * (1.0f - sl)) * 683565275.576f;   /* 2^32 / 2 pi */
     amp = 0.92f * c * own[V_LEVEL] * own[V_LEVEL] * (1.0f + 0.2f * res);   /* (resonance thins the lows: some back) */
     pan = 0.25f * PI * (1.0f + un_side * (2.0f * own[V_PAN] - 1.0f));
     al = amp * cosf(pan);
@@ -452,7 +457,7 @@ static void block(float *l, float *r)
 {
     const float g = tau(0.05f), kdc = 2.0f * PI * 4.0f / FS;
     uint32_t i, on = c_on;
-    int wave = c_wave, n;
+    int n;
     float e, de, eb;
     for (i = 0; i < W_NSET; i++) {
         P[i] += (c_set[i] - P[i]) * g;
@@ -462,7 +467,7 @@ static void block(float *l, float *r)
     for (i = 0; i < N; i++)
         l[i] = r[i] = 0.0f;
     for (n = 0; n < NV; n++)
-        voice(n, (on >> n) & 1u, wave, l, r);
+        voice(n, (on >> n) & 1u, c_wave[n], l, r);
     pings(on, l, r);
 
     /* EBB: the whole sinks and comes back, three times slower than the slopes: what goes round in the mixer is left
@@ -566,6 +571,18 @@ void west_init(void)
         P[i] = c_set[i];
 }
 
+int west_fader(int layer, int k)
+{
+    int v = layer - WEST_PAGES;
+    return v < NV ? 4 * layer + k : W_OWN + WEST_NOWN * (v - NV) + k;
+}
+float west_detent(int s, float x)
+{
+    const float D = 0.03f;
+    if (s < W_OWN)
+        return x;
+    return x < 0.5f - D ? x * (0.5f / (0.5f - D)) : x > 0.5f + D ? 1.0f - (1.0f - x) * (0.5f / (0.5f - D)) : 0.5f;
+}
 float west_get(int s) { return s >= 0 && s < W_NSET ? st.set[s] : 0.0f; }
 static void lean(int s)
 {
@@ -618,17 +635,35 @@ void west_root(int d)
     }
 }
 int west_root_now(void) { return st.root; }
+static void waves(void)
+{
+    int i;
+    for (i = 0; i < NV; i++)
+        c_wave[i] = st.own_wave[i] < 0 ? st.wave : st.own_wave[i];
+}
 void west_wave(int w)
 {
     if (w >= 0 && w < WEST_NWAVE)
-        c_wave = st.wave = w;
+        st.wave = w;
+    waves();
 }
+void west_voice_wave(int v, int w)
+{
+    if (v >= 0 && v < NV && w >= -1 && w < WEST_NWAVE)
+        st.own_wave[v] = w;
+    waves();
+}
+int west_voice_wave_now(int v) { return v >= 0 && v < NV ? st.own_wave[v] : -1; }
 int west_wave_now(void) { return st.wave; }
 void west_patch(int i)
 {
     int k;
     i = i < 0 ? WEST_NPATCH - 1 : i >= WEST_NPATCH ? 0 : i;
     st.patch = i;
+    for (k = 0; k < NV; k++)
+        st.own_wave[k] = -1;
+    for (k = W_OWN; k < W_NSET; k++)
+        west_set(k, 0.5f);
     west_wave(PATCH[i].wave);
     for (k = 0; k < 8; k++)
         west_set(W_FOLD + k, u7(PATCH[i].set[k]));

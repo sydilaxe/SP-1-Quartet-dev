@@ -21,10 +21,16 @@
 #define APP_MS 4000u
 #define METER_MS 50u
 
-enum { S_PATCH, S_WAVE, S_CHORD, S_ROOT, S_VOLUME, S_ON, S_SET = S_ON + WEST_NV };
-_Static_assert(S_SET + W_NSET <= LINK_NSTATE, "LINK_NSTATE");
-_Static_assert(W_VOICE == 12 && W_NSET == 28, "the CC numbers follow west.h's settings");
+/* channels, from 0 (a musician counts from 1) */
+#define LEAN_VOICE_CH 6                  /* 6..9: leans on voice 1's timbre, voice 2's ... */
+#define VOICE_CH 10                      /* 10..13: voice 1's timbre, voice 2's ... */
+
+enum { S_PATCH, S_WAVE, S_CHORD, S_ROOT, S_VOLUME, S_ON, S_VWAVE = S_ON + WEST_NV, S_SET = S_VWAVE + WEST_NV };
+_Static_assert(W_VOICE == 12 && W_OWN == 28, "the CC numbers follow west.h's settings");
 #define NS (S_SET + W_NSET)
+/* a voice's timbre has the unit's numbers for the same things: T_FOLD, T_FM, T_CUTOFF, T_RESONANCE, T_SYMMETRY */
+static const uint8_t OWN_CC[WEST_NOWN] = {CC_PAGES + W_FOLD, CC_PAGES + W_FM, CC_PAGES + W_CUTOFF, CC_PAGES + W_RESONANCE,
+                                          CC_PAGES + W_SYMMETRY};
 
 static const struct link_io *io;
 static uint32_t unit, heard, metered;
@@ -33,17 +39,27 @@ static bool have_app, just_heard, answer;
 static uint8_t sx[8];                    /* a SysEx coming in */
 static int sx_n;                         /* -1: not in one, or too long to be ours */
 static uint8_t meter[6];
-static uint8_t coarse[12];               /* pages 1 to 3's leans: their high halves */
+static uint8_t coarse[W_NSET];           /* the leans' high halves */
 
+/* where a number goes: its channel and its CC */
 static int cc_of(int s)
 {
     static const uint8_t ONE[S_ON] = {CC_PATCH, CC_WAVE, CC_CHORD, CC_ROOT, CC_VOLUME};
     if (s < S_ON)
         return ONE[s];
-    if (s < S_SET)
+    if (s < S_VWAVE)
         return CC_VOICE_ON + s - S_ON;
+    if (s < S_SET)
+        return CC_WAVE;
     s -= S_SET;
-    return s < W_VOICE ? CC_PAGES + s : CC_OWN + s - W_VOICE;
+    return s < W_VOICE ? CC_PAGES + s : s < W_OWN ? CC_OWN + s - W_VOICE : OWN_CC[(s - W_OWN) % WEST_NOWN];
+}
+static int ch_of(int s)
+{
+    if (s >= S_VWAVE && s < S_SET)
+        return VOICE_CH + s - S_VWAVE;
+    s -= S_SET;
+    return s >= W_OWN ? VOICE_CH + (s - W_OWN) / WEST_NOWN : 0;
 }
 
 static int seven(float x) { return x <= 0.0f ? 0 : x >= 1.0f ? 127 : (int)(x * 127.0f + 0.5f); }
@@ -58,7 +74,16 @@ static int value_of(int s)
     case S_VOLUME: return (io->volume(-1) * 127 + 10) / 20;
     default: break;
     }
-    return s < S_SET ? (west_voice_on(s - S_ON) ? 127 : 0) : seven(west_get(s - S_SET));
+    if (s < S_VWAVE)
+        return west_voice_on(s - S_ON) ? 127 : 0;
+    if (s < S_SET)
+        return west_voice_wave_now(s - S_VWAVE) + 1;
+    s -= S_SET;
+    if (s >= W_OWN) {                    /* 64 is the middle, exactly */
+        int v = (int)(west_get(s) * 128.0f + 0.5f);
+        return v > 127 ? 127 : v;
+    }
+    return seven(west_get(s));
 }
 
 static bool say(int ch, int cc, int val)
@@ -80,12 +105,12 @@ void link_init(const struct link_io *i, uint32_t u)
     link_resend();
 }
 
-static void control(int cc, int val)
+static void control(int ch, int cc, int val)
 {
     int s, k;
-    for (s = 0; s < NS && cc_of(s) != cc; s++)
+    for (s = 0; s < NS && (cc_of(s) != cc || ch_of(s) != ch); s++)
         ;
-    if (cc == CC_ALL_OFF) {
+    if (ch == 0 && cc == CC_ALL_OFF) {
         for (k = 0; k < WEST_NV; k++)
             if (west_voice_on(k))
                 west_track(k);
@@ -106,11 +131,13 @@ static void control(int cc, int val)
         west_root(val - west_root_now());
     } else if (s == S_VOLUME) {
         (void)io->volume((val * 20 + 63) / 127);
-    } else if (s < S_SET) {
+    } else if (s < S_VWAVE) {
         if ((val >= 64) != (west_voice_on(s - S_ON) != 0))
             west_track(s - S_ON);
+    } else if (s < S_SET) {
+        west_voice_wave(s - S_VWAVE, val - 1);   /* (0: the unit's) */
     } else {
-        west_set(s - S_SET, (float)val * (1.0f / 127.0f));
+        west_set(s - S_SET, s - S_SET < W_OWN ? (float)val * (1.0f / 127.0f) : val == 127 ? 1.0f : (float)val * (1.0f / 128.0f));
         io->moved(s - S_SET);
     }
     /* the app knows what it sent; if it was not taken as sent, the next turn tells it what is */
@@ -125,19 +152,35 @@ static void upright(void)
         west_lean(s, 0.0f);
 }
 
-/* a push on a setting, from where its fader has it. In two halves for pages 1 to 3 (16384 steps): the high one alone
- * takes the low as 0, as MIDI has it */
-static void lean(int cc, int val)
+/* a push on a setting, from where its fader has it, in two halves (16384 steps): the high one alone takes the low as 0,
+ * as MIDI has it. A voice's timbre goes from the unit's by twice its setting, so a push on it is halved: the same push
+ * does the same to a voice as to the unit */
+static void lean(int ch, int cc, int val)
 {
-    int s = cc - CC_PAGES, fine = s - FINE;
-    if (cc >= CC_OWN && cc < CC_OWN + 4 * WEST_NV)
-        west_lean(W_VOICE + cc - CC_OWN, (float)(val - 64) * (1.0f / 64.0f));
-    else if (s >= 0 && s < W_VOICE)
-        coarse[s] = (uint8_t)val, west_lean(s, (float)(val - 64) * (1.0f / 64.0f));
-    else if (fine >= 0 && fine < W_VOICE)
-        west_lean(fine, (float)(coarse[fine] * 128 + val - 8192) * (1.0f / 8192.0f));
-    else if (cc == CC_ALL_OFF)
+    int s, k, fine = cc >= CC_PAGES + FINE && cc < CC_PAGES + FINE + W_VOICE;
+    int own = ch != LEAN_CH;
+    if (cc == CC_ALL_OFF && !own) {
         upright();
+        return;
+    }
+    if (fine)
+        cc -= FINE;
+    if (own) {
+        for (k = 0; k < WEST_NOWN && OWN_CC[k] != cc; k++)
+            ;
+        if (k == WEST_NOWN)
+            return;
+        s = W_OWN + WEST_NOWN * (ch - LEAN_VOICE_CH) + k;
+    } else if (cc >= CC_PAGES && cc < CC_PAGES + W_VOICE) {
+        s = cc - CC_PAGES;
+    } else if (cc >= CC_OWN && cc < CC_OWN + 4 * WEST_NV) {
+        s = W_VOICE + cc - CC_OWN;
+    } else {
+        return;
+    }
+    if (!fine)
+        coarse[s] = (uint8_t)val;
+    west_lean(s, (float)(coarse[s] * 128 + (fine ? val : 0) - 8192) * (own ? 0.5f / 8192.0f : 1.0f / 8192.0f));
 }
 
 static void sysex(uint8_t b)
@@ -172,10 +215,11 @@ void link_packet(const uint8_t p[4])
     case 0x0B:
         if ((p[1] & 0xF0u) != 0xB0u || (p[1] & 0x0Fu) == METER_CH || p[2] > 127u || p[3] > 127u)
             return;
-        if ((p[1] & 0x0Fu) == LEAN_CH)
-            lean(p[2], p[3]);
+        n = p[1] & 0x0F;
+        if (n == LEAN_CH || (n >= LEAN_VOICE_CH && n < VOICE_CH))
+            lean(n, p[2], p[3]);
         else
-            control(p[2], p[3]);
+            control(n < LEAN_VOICE_CH ? 0 : n, p[2], p[3]);   /* (a controller on any of the first six: the unit) */
         return;
     case 0x04: case 0x07: n = 3; break;
     case 0x05: n = p[1] == 0xF7u ? 1 : 0; break;
@@ -225,7 +269,7 @@ void link_run(uint32_t now)
         int v = value_of(s);
         if (v == told[s])
             continue;
-        if (!say(0, cc_of(s), v))
+        if (!say(ch_of(s), cc_of(s), v))
             return;
         told[s] = (int16_t)v;
         n++;

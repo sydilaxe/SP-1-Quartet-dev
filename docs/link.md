@@ -5,7 +5,7 @@ macOS, Windows, iOS and Android need no driver. The unit is `link/link.c`; `test
 
 ## Settings, both ways
 
-Control changes. The unit takes them on any channel but 15 and 16 and sends them on channel 1. It sends what changed at its
+Control changes. The unit takes them on channels 1 to 6 and sends them on channel 1 (each voice's timbre: below). It sends what changed at its
 own controls, and corrects a value it could not take. It does not echo what it took.
 
 | CC | What | Value |
@@ -17,11 +17,22 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
 | 85 | waveform | 0 sine, 1 triangle, 2 square, 3 saw |
 | 86 | chord | 0 FIFTHS, 1 MINOR, 2 HARMONIC, 3 SUS |
-| 87 | patch | 0-7 (changes pages 1 and 2, the waveform and the ratios) |
+| 87 | patch | 0-7 (changes pages 1 and 2, the waveform, the ratios and each voice's timbre) |
 | 89 | root | MIDI note, 26 (D1) to 62 (D4) |
 | 102-105 | voice 1: LEVEL, RATIO, OCTAVE, PAN | 0-127 |
 | 106-117 | voices 2, 3, 4, the same | 0-127 |
 | 123 | all voices off (to the unit only) | any |
+
+### A voice's own timbre
+
+On channel 11 for voice 1, 12, 13 and 14 for the others, both ways, with the unit's CC numbers for the same things.
+
+| CC | What | Value |
+|---|---|---|
+| 20-23, 27 | FOLD, FM, CUTOFF, RESONANCE, SYMMETRY | how far from the unit's: 64 the same, 0 all the way down, 127 up |
+| 85 | waveform | 0 the unit's, 1 sine, 2 triangle, 3 square, 4 saw |
+
+A patch puts them back to 64 and 0. SYMMETRY has no fader of its own on the SP-1; the rest do.
 
 ## Leans, app to unit
 
@@ -29,8 +40,9 @@ For sticks. A lean pushes a setting away from where its fader has it and leaves 
 working under it with no pick-up, and at 0 the sound is the fader's again. The two add, and stop at the ends.
 
 On channel 15, the settings' own CC numbers, 64 the middle (no lean), 0 all the way down, 127 up. CC 20-31 take a
-second, fine half on CC 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 have the coarse one
-only. CC 123 stands everything up. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
+second, fine half on CC 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 can take the coarse one
+alone. A voice's timbre leans on channels 7 to 10 (voices 1 to 4), CC 20-23 and 27, the same way; the same push does the
+same to a voice as to the unit. CC 123 on channel 15 stands everything up. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
 
 ## Who is who
 

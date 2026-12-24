@@ -6,7 +6,7 @@
 #include "link.h"
 #include "west.h"
 static int fails, room = 1 << 30, vol = 18, moved = -2, npkt, meters;
-static int cc[128];
+static int cc[128], vcc[4][128];
 static uint8_t sx[32];
 static int sxn;
 static void check(int ok, const char *w) { printf("%s %s\n", w, ok ? "ok" : "FAIL"); fails += !ok; }
@@ -14,7 +14,7 @@ static bool sendp(const uint8_t p[4])
 {
     if (room <= 0) return false;
     room--; npkt++;
-    if (p[0] == 0x0B) { if ((p[1] & 15) == 15) meters++; else cc[p[2]] = p[3]; }
+    if (p[0] == 0x0B) { if ((p[1] & 15) == 15) meters++; else if ((p[1] & 15) >= 10) vcc[(p[1] & 15) - 10][p[2]] = p[3]; else cc[p[2]] = p[3]; }
     else { int n = p[0] == 5 ? 1 : p[0] == 6 ? 2 : 3; memcpy(sx + sxn, p + 1, n); sxn += n; }
     return true;
 }
@@ -23,8 +23,9 @@ static void mv(int s) { moved = s; }
 static const struct link_io IO = {sendp, volume, mv};
 static void c(int n, int v) { uint8_t p[4] = {0x0B, 0xB0, n, v}; link_packet(p); }
 static void ln(int n, int v) { uint8_t p[4] = {0x0B, 0xBE, n, v}; link_packet(p); }
+static void ch(int h, int n, int v) { uint8_t p[4] = {0x0B, 0xB0 | (h - 1), n, v}; link_packet(p); }
 static void hello(int k) { uint8_t a[4] = {4, 0xF0, 0x7D, 0x51}, b[4] = {6, k, 0xF7, 0}; link_packet(a); link_packet(b); }
-static void clear(void) { memset(cc, 0xFF, sizeof cc); npkt = meters = sxn = 0; moved = -2; }
+static void clear(void) { memset(cc, 0xFF, sizeof cc); memset(vcc, 0xFF, sizeof vcc); npkt = meters = sxn = 0; moved = -2; }
 static void turns(int n, uint32_t *t) { static float l[256], r[256]; while (n--) { west_render(l, r, 256); link_run(*t += 10); } }
 int main(void)
 {
@@ -36,7 +37,8 @@ int main(void)
     check(sxn == 11 && sx[0] == 0xF0 && sx[3] == 2 && sx[10] == 0xF7 && id == 0xDEADBEEFu, "hello: the unit says which it is");
     turns(10, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
-    check(n == 37 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][85] == 0;
+    check(n == 41 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -67,6 +69,16 @@ int main(void)
     ln(102, 0); ln(20, 64); check(west_leaning(W_FOLD) == 0 && west_leaning(W_VOICE) == -1, "the middle is no lean; a voice's level");
     ln(22, 127); turns(300, &t); check(west_leaning(W_CUTOFF) > 0.9f, "it stays while the app does");
     turns(200, &t); check(west_leaning(W_CUTOFF) == 0 && west_leaning(W_VOICE) == 0, "the app gone: no leans");
+    west_patch(0); turns(20, &t); clear();
+    ch(12, 20, 100); ch(12, 85, 4); ch(12, 21, 64); turns(4, &t);
+    check(west_get(W_OWN + WEST_NOWN + T_FOLD) == 100 / 128.0f && west_get(W_OWN + WEST_NOWN + T_FM) == 0.5f &&
+          west_get(W_OWN + T_FOLD) == 0.5f && west_get(W_FOLD) == 0 && west_voice_wave_now(1) == WAVE_SAW &&
+          west_voice_wave_now(0) == -1 && npkt == meters, "a voice's own timbre: that voice only, no echo");
+    hello(3); ch(8, 22, 96); ch(8, 54, 0); turns(2, &t);
+    check(west_leaning(W_OWN + WEST_NOWN + T_CUTOFF) == 0.25f && west_leaning(W_CUTOFF) == 0, "a lean on a voice: half, as its setting counts double");
+    turns(500, &t); check(west_leaning(W_OWN + WEST_NOWN + T_CUTOFF) == 0 && west_voice_wave_now(1) == WAVE_SAW, "the app gone: its leans too; its settings stay");
+    west_patch(1); turns(20, &t);
+    check(west_voice_wave_now(1) == -1 && vcc[1][20] == 64 && vcc[1][85] == 0, "a patch: every voice the unit's again, and the app told");
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }

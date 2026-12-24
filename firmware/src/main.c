@@ -9,7 +9,10 @@
  *
  * Controls
  *   TRACK 1-4, tapped    voice 1-4 on (it swells in) or off (it fades)
- *   TRACK n, held        the faders are that voice's own: LEVEL, RATIO (FM), OCTAVE (-1, 0, +1), PAN
+ *   TRACK n, held        the faders are that voice's own: LEVEL, RATIO (FM), OCTAVE (-1, 0, +1), PAN; and with it held:
+ *                          FWD / RWD    its timbre on the faders / back: FOLD, FM, CUTOFF, RESONANCE, each less or more
+ *                                       than the unit's, the middle the same
+ *                          VOL + / -    its waveform: the unit's, sine, triangle, square, saw
  *   PLAY                 everything off (remembered), or back on (at first: all four)
  *   faders 1-4           the page's settings; after a change of page a setting keeps its value until its fader reaches
  *                        it (pick-up), so nothing jumps
@@ -29,7 +32,8 @@
  *   track lights         how open each voice's gate is. For 1.5 s after a page or patch change, and while a TRACK
  *                        button is held: the four settings, blinking until their faders pick them up
  *   status lights        for a moment after a change: the page (1 to 3 lit), the volume (a bar), the root (a bar), or
- *                        the patch (1-4 one light, 5-8 one light dark), the chord or the waveform (one light);
+ *                        the patch (1-4 one light, 5-8 one light dark), the chord or the waveform (one light;
+ *                        all four: a voice back on the unit's waveform);
  *                        otherwise the output's level, the pings flashing over it
  *
  * The platform code (power, codecs, I2S clocking, the bootloader rules) is SP-1Drone's and SP-1FX's, which follows
@@ -813,6 +817,7 @@ static struct {
 	int side[4];               /* which side of the setting it started on */
 	int page;
 	int layer;                 /* the four settings on the faders: the page's, or a held TRACK's voice's */
+	int timbre;                /* a held TRACK's faders are its timbre */
 } ui;
 
 static void pickup_all(void)
@@ -845,7 +850,8 @@ static int link_volume(int set)
 static void link_moved(int s)
 {
 	if (s < 0) { pickup_all(); return; }
-	if (s / 4 == ui.layer) { ui.caught[s % 4] = false; ui.side[s % 4] = 0; }
+	for (int k = 0; k < 4; k++)
+		if (s == west_fader(ui.layer, k)) { ui.caught[k] = false; ui.side[k] = 0; }
 }
 static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved };
 
@@ -927,15 +933,16 @@ int main(void)
 				float q = ui.fpos[k] > 0.996f ? 1.0f : ui.fpos[k] < 0.004f ? 0.0f : ui.fpos[k];
 				float dq = q - ui.fheld[k];
 				if (first || dq > 0.003f || dq < -0.003f || q == 0.0f || q == 1.0f) ui.fheld[k] = q;
-				int s = ui.layer * 4 + k;
+				int s = west_fader(ui.layer, k);
+				float at = west_detent(s, ui.fheld[k]);
 				if (!ui.caught[k]) {
-					float d = ui.fheld[k] - west_get(s);
+					float d = at - west_get(s);
 					int sd = d < 0.0f ? -1 : 1;
 					if (d < 0.03f && d > -0.03f) ui.caught[k] = true;
 					else if (ui.side[k] == 0) ui.side[k] = sd;
 					else if (sd != ui.side[k]) ui.caught[k] = true;   /* swept past it */
 				}
-				if (ui.caught[k]) west_set(s, ui.fheld[k]);
+				if (ui.caught[k]) west_set(s, at);
 			}
 			first = false;
 
@@ -990,7 +997,7 @@ int main(void)
 			/* one TRACK button held on its own: the faders are its voice's */
 			if (trk_cand >= 0 && trk_n >= OWN_SCANS && !chord && !fn && st == trk_cand) own_used = true;
 			{
-				int layer = own_used && trk_cand >= 0 && !chord ? WEST_PAGES + trk_cand : ui.page;
+				int layer = own_used && trk_cand >= 0 && !chord ? WEST_PAGES + trk_cand + (ui.timbre ? WEST_NV : 0) : ui.page;
 				if (layer != ui.layer) {
 					ui.layer = layer;
 					pickup_all();
@@ -1010,6 +1017,14 @@ int main(void)
 					values_show = now + 1500;
 					pickup_all();
 					fn_used = true;
+				} else if (ui.layer != ui.page && (vol == VOL_FWD || vol == VOL_RWD)) {
+					ui.timbre = vol == VOL_FWD;      /* (the layer, and its pick-up, next scan) */
+				} else if (ui.layer != ui.page && (vol == VOL_UP || vol == VOL_DOWN)) {
+					int v = (ui.layer - WEST_PAGES) % WEST_NV;
+					int w = west_voice_wave_now(v) + 1 + (vol == VOL_UP ? 1 : WEST_NWAVE);
+					west_voice_wave(v, w % (WEST_NWAVE + 1) - 1);
+					one = west_voice_wave_now(v);
+					one_show = now + 1000;
 				} else if (vol == VOL_UP || vol == VOL_DOWN) {
 					if (vol == VOL_UP && g_vol_db < 0) g_vol_db += 3;
 					if (vol == VOL_DOWN && g_vol_db > -60) g_vol_db -= 3;
@@ -1075,7 +1090,7 @@ int main(void)
 		for (int i = 0; i < 4; i++) {
 			int v;
 			if (now < values_show || ui.layer != ui.page) {
-				float x = west_get(ui.layer * 4 + i);
+				float x = west_get(west_fader(ui.layer, i));
 				v = 4 + (int)(x * x * LED_DIM);
 				if (!ui.caught[i] && tick % 30u < 10u) v = 0;   /* waiting for pick-up */
 			} else {
@@ -1104,7 +1119,7 @@ int main(void)
 			int k = west_patch_now();
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (i == k % 4) == (k < 4) ? LED_DIM : 0);
 		} else if (now < one_show) {
-			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i == one ? LED_DIM : 0);
+			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i == one || one < 0 ? LED_DIM : 0);
 		} else {
 			/* the output's level, a soft glow, the pings flashing over it */
 			float pk = west_peak(), g = west_ping_level();

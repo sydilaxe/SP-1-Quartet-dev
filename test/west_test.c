@@ -281,6 +281,25 @@ int main(int argc, char **argv)
         for (k = 0; k < n; k++) worst = fmax(worst, fabs((double)al[k] - BL[k]));
         check(worst < 1e-3 && BN >= n, "leans: the same sound as the fader there, and no further than its end", "");
     }
+    {                                    /* a voice's own timbre is as the unit's would be there, and no other voice's */
+        static float a[48000 * 6], b[48000 * 6];
+        double w1 = 0, w2 = 0;
+        long k, n = (long)5 * FS / BLK * BLK;
+        fresh(); west_patch(2); west_set(W_OWN + T_FOLD, 0.65f); west_set(W_OWN + T_CUTOFF, 0.4f); west_voice_wave(0, WAVE_SAW); west_track(0); run(5);
+        memcpy(a, BL, n * 4);
+        fresh(); west_patch(2); west_set(W_FOLD, west_get(W_FOLD) + 0.3f); west_set(W_CUTOFF, west_get(W_CUTOFF) - 0.2f); west_wave(WAVE_SAW); west_track(0); run(5);
+        for (k = 0; k < n; k++) w1 = fmax(w1, fabs((double)a[k] - BL[k]));
+        fresh(); west_patch(2); west_track(1); run(5);
+        memcpy(b, BL, n * 4);
+        fresh(); west_patch(2); west_set(W_OWN + T_FOLD, 0.65f); west_set(W_OWN + T_RESONANCE, 1); west_voice_wave(0, WAVE_SAW); west_track(1); run(5);
+        for (k = 0; k < n; k++) w2 = fmax(w2, fabs((double)b[k] - BL[k]));
+        check(w1 < 2e-3 && w2 == 0, "a voice's own timbre: as the unit's would be there; the others as they were", "");
+        for (ok = 1, i = 0; i <= 1000; i++) { float x = i / 1000.0f, y = west_detent(W_OWN, x), z = west_detent(W_OWN, x + 0.001f); ok &= z >= y - 1e-6f && y >= 0 && y <= 1; }
+        ok &= west_detent(W_OWN, 0.52f) == 0.5f && west_detent(W_OWN, 1) == 1 && west_detent(W_FOLD, 0.52f) == 0.52f;
+        for (i = 0; i < WEST_LAYERS * 4; i++) ok &= west_fader(i / 4, i % 4) < W_NSET;
+        ok &= west_fader(3, 0) == W_VOICE && west_fader(6, 3) == W_OWN - 1 && west_fader(8, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
+        check(ok, "faders: every layer's, a rest in the middle of a voice's timbre", "");
+    }
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }
