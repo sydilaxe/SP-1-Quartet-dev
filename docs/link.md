@@ -17,6 +17,10 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 20-23 | FOLD, FM, CUTOFF, RESONANCE | 0-127 |
 | 24-27 | SLOPES, PACE, DRIFT, SYMMETRY | 0-127 |
 | 28-31 | EBB, PINGS, LOW CUT, HIGH CUT | 0-127 |
+| 73, 75, 70, 72 | ATTACK, DECAY, SUSTAIN, RELEASE | 0-127; times are 4 ms x 2500^(value / 127), about: 96 is 1.5 s |
+| 76 | VELOCITY | 0 every key alike, 127 the softest 24 dB down |
+| 77 | KEYS | below 64 a note stays till its key is pressed again, from 64 it sounds while held |
+| 64 | sustain pedal (to the unit only) | from 64 down |
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
 | 84 | the filter's kind | 0 LOW, 1 SOFT LOW, 2 BAND, 3 WIDE BAND, 4 SOFT HIGH, 5 HIGH, 6 NOTCH, 7 PHASE. A patch leaves it. A unit that never sends it has firmware from before there were any |
 | 85 | waveform | 0 sine, 1 triangle, 2 square, 3 saw |
@@ -46,8 +50,10 @@ a voice's FOLD, FM, CUTOFF and RESONANCE; the rest of its timbre is an app's.
 ## Keys, to the unit
 
 - On channels 1 to 6 the unit shares notes among its voices: a note on swells a free voice in (or takes the one that has
-  had its note the longest); the same note again lets it go. Note offs are passed by: it is a drone.
-- On channels 11 to 14, a voice each: it sounds while the note is held.
+  had its note the longest). KEYS down: the same note again lets it go, and note offs are passed by; with SUSTAIN at the
+  bottom it strikes again instead. KEYS up: note offs let go, but for the pedal.
+- On channels 11 to 14, a voice each: it sounds while the note is held. Every note on strikes the envelope again.
+- Velocity counts on all of them. A voice put on by its button or CC 80-83 is at 127. A patch leaves CC 70-77 and 84 alone.
 
 ## Leans, app to unit
 

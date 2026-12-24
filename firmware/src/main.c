@@ -20,12 +20,14 @@
  *                          page 2 MOTION  SLOPES, PACE, DRIFT, SYMMETRY
  *                          page 3 LOOP    EBB, PINGS, LOW CUT, HIGH CUT (for a feedback mixer)
  *                          page 4 DEEP    MORPH, FEEDBACK (of the FM), CROSS (each voice bending the next), DRIVE
+ *                          page 5 PLAY    ATTACK, DECAY, SUSTAIN, RELEASE
  *   FWD (>>) / RWD (<<)  next / previous page
  *   VOL + / VOL -        output volume (the jack and the speaker; USB has its own level), 3 dB steps
  *   FUNCTION held, and:  FWD / RWD the next / previous of 8 patches; VOL + / VOL - the root a semitone (D1 .. D4);
  *                        TRACK 1-4 the chord: FIFTHS, MINOR, HARMONIC, SUS; PLAY the waveform: sine, triangle, square,
  *                        saw
  *   PLAY held, and FWD / RWD  the filter's kind: LOW, SOFT LOW, BAND, WIDE BAND, SOFT HIGH, HIGH, NOTCH, PHASE
+ *   PLAY held, and VOL + / -  a MIDI keyboard's notes: while held (second light) / until pressed again (first light)
  *   FUNCTION and TRACK n, held 1.5 s: this sound kept in the SP-1's slot n. The four slots come after the 8 patches on
  *                        FWD / RWD, and slot 1 is what it starts with
  *   FUNCTION and PLAY, held 4 s: every slot emptied, back to the first patch
@@ -36,7 +38,7 @@
  * Lights
  *   track lights         how open each voice's gate is. For 1.5 s after a page or patch change, and while a TRACK
  *                        button is held: the four settings, blinking until their faders pick them up
- *   status lights        for a moment after a change: the page (1 to 4 lit), the volume (a bar), the root (a bar), or
+ *   status lights        for a moment after a change: the page (1 to 4 lit; 5: all but the first), the volume (a bar), the root (a bar), or
  *                        the patch (1-4 one light, 5-8 one light dark, a kept sound one blinking), the filter's
  *                        kind (as the patches), the chord or the waveform (one light;
  *                        all four: a voice back on the unit's waveform);
@@ -906,6 +908,7 @@ static int sound_keep(int slot, int what)
 		for (int i = 0; i < KEEP_SLOTS; i++) (void)keep_forget(i);
 		west_chord(0);
 		west_root(38 - west_root_now());
+		west_plain();
 		(void)patch_play(0);
 	}
 	return (int)keep_mask();
@@ -1099,6 +1102,11 @@ int main(void)
 					west_filter((west_filter_now() + (vol == VOL_FWD ? 1 : WEST_NFILTER - 1)) % WEST_NFILTER);
 					kind_show = now + 1000;
 					chord = true;                    /* (letting PLAY go is nothing more) */
+				} else if (play_armed && (vol == VOL_UP || vol == VOL_DOWN)) {
+					west_set(W_KEYS, vol == VOL_UP ? 1.0f : 0.0f);
+					one = vol == VOL_UP;
+					one_show = now + 1000;
+					chord = true;
 				} else if (ui.layer != ui.page && (vol == VOL_FWD || vol == VOL_RWD)) {
 					ui.timbre = vol == VOL_FWD;      /* (the layer, and its pick-up, next scan) */
 				} else if (ui.layer != ui.page && (vol == VOL_UP || vol == VOL_DOWN)) {
@@ -1185,7 +1193,7 @@ int main(void)
 
 		/* the status lights */
 		if (now < page_show) {
-			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i <= ui.page ? LED_DIM : 0);
+			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (ui.page < 4 ? i <= ui.page : i > 0) ? LED_DIM : 0);
 		} else if (now < vol_show) {
 			int lv = (g_vol_db + 60) * 4 / 60;
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i < lv ? LED_DIM : 0);

@@ -78,6 +78,7 @@ static void still(void)
     west_track(0);
 }
 
+static float rms_(long a, long z) { double s = 0; for (long k = a; k < z; k++) s += (double)BL[k] * BL[k] + (double)BR[k] * BR[k]; return (float)sqrt(s / (z - a)); }
 int main(int argc, char **argv)
 {
     char d[200];
@@ -298,7 +299,7 @@ int main(int argc, char **argv)
         for (ok = 1, i = 0; i <= 1000; i++) { float x = i / 1000.0f, y = west_detent(W_OWN, x), z = west_detent(W_OWN, x + 0.001f); ok &= z >= y - 1e-6f && y >= 0 && y <= 1; }
         ok &= west_detent(W_OWN, 0.52f) == 0.5f && west_detent(W_OWN, 1) == 1 && west_detent(W_FOLD, 0.52f) == 0.52f;
         for (i = 0; i < WEST_LAYERS * 4; i++) ok &= west_fader(i / 4, i % 4) < W_NSET;
-        ok &= west_fader(3, 0) == W_MORPH && west_fader(4, 0) == W_VOICE && west_fader(7, 3) == W_OWN - 1 && west_fader(9, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
+        ok &= west_fader(3, 0) == W_MORPH && west_fader(4, 3) == W_RELEASE && west_fader(5, 0) == W_VOICE && west_fader(8, 3) == W_OWN - 1 && west_fader(10, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
         check(ok, "faders: every layer's, a rest in the middle of a voice's timbre", "");
     }
     {                                    /* the deep timbres: heard, steady, no click as they move */
@@ -334,24 +335,47 @@ int main(int argc, char **argv)
     {                                    /* notes: in tune with the root, shared out, let go */
         int n, on;
         fresh();
-        west_key(38); west_key(45); west_key(50); west_key(54);
+        west_key(38, 1); west_key(45, 1); west_key(50, 1); west_key(54, 1);
         for (ok = 1, i = 0; i < 4; i++) ok &= west_voice_on(i) != 0;
         ok &= west_note_now(0) == 38 && west_note_now(3) == 54;
-        west_key(57);                    /* a fifth: the oldest gives way */
+        west_key(57, 1);                    /* a fifth: the oldest gives way */
         ok &= west_note_now(0) == 57 && west_note_now(1) == 45;
-        west_key(45);                    /* again: let go; then the free voice is taken */
+        west_key(45, 1);                    /* again: let go; then the free voice is taken */
         ok &= !west_voice_on(1);
-        west_key(60);
+        west_key(60, 1);
         ok &= west_note_now(1) == 60 && west_voice_on(1);
         west_chord(1);
         for (on = n = i = 0; i < 4; i++) n += west_note_now(i) < 0, on += west_voice_on(i) != 0;
-        west_note(2, 200); west_note(9, 40); west_key(3);
+        west_note(2, 200); west_note(9, 40); west_key(3, 1);
         check(ok && n == 4 && on == 4 && west_note_now(2) == -1, "keys: shared out, the oldest gives way, a chord takes them back", "");
         fresh(); west_patch(0); west_note(0, 57); west_track(0); run(3);
         {                                /* A3 over D2: 3:2 two octaves up of D's 73.416: 220.25 Hz just */
             long k; int z = 0; for (k = BN - FS; k < BN; k++) z += BL[k - 1] < 0 && BL[k] >= 0;
             snprintf(d, sizeof d, "(%d Hz)", z); check(z >= 219 && z <= 222, "keys: just, from the root", d);
         }
+    }
+    {                                    /* the envelope, played */
+        #define RMS(a, z) rms_(BN - (long)((a) * FS), BN - (long)((z) * FS))
+        float lv, hd, sf; int w; long k;
+        for (w = 0; w < 2; w++) {
+            fresh(); west_patch(0); west_set(W_SLOPES, 0); west_set(W_DRIFT, 0); west_set(W_EBB, 0); west_set(W_KEYS, 1);
+            west_set(W_ATTACK, 0); west_set(W_DECAY, 0.5f); west_set(W_SUSTAIN, w ? 0 : 0.3f); west_set(W_RELEASE, 0.45f); run(0.5f);
+            west_key(50, 1); run(0.10f); hd = RMS(0.06f, 0.0f); run(2); lv = RMS(0.2f, 0);
+            west_key_up(50); run(1.5f); sf = RMS(0.2f, 0);
+            snprintf(d, sizeof d, "(struck %.3f, later %.4f, let go %.5f)", hd, lv, sf);
+            if (w) check(hd > 0.05f && lv < 0.002f, "an envelope: SUSTAIN down, it dies away while held", d);
+            else check(hd > 0.05f && lv < 0.5f * hd && lv > 0.05f * hd && sf < 0.001f, "an envelope: struck, settles, let go", d);
+        }
+        fresh(); west_patch(0); west_set(W_SLOPES, 0); west_set(W_DRIFT, 0); west_set(W_EBB, 0); west_set(W_ATTACK, 0); west_set(W_VELOCITY, 1); run(0.5f);
+        west_key(50, 1); run(2); hd = RMS(1, 0); west_key(50, 1); run(12); west_key(50, 0.5f); run(2); sf = RMS(1, 0);
+        lv = 20 * log10f(sf / hd); snprintf(d, sizeof d, "(half as hard: %.1f dB)", lv); check(lv < -10 && lv > -20, "velocity", d);
+        fresh(); west_patch(0); west_set(W_SLOPES, 0); west_set(W_DRIFT, 0); west_set(W_EBB, 0); west_set(W_ATTACK, 0); west_set(W_VELOCITY, 0); run(0.5f);
+        west_key(50, 0.1f); run(2); sf = RMS(1, 0); lv = 20 * log10f(sf / hd); check(fabsf(lv) < 0.2f, "VELOCITY down: every key alike", "");
+        /* repeated and stolen as fast as fingers go: no jump beyond the wave's own */
+        fresh(); west_patch(0); west_set(W_ATTACK, 0); west_set(W_DECAY, 0.4f); west_set(W_SUSTAIN, 0); west_set(W_RELEASE, 0); west_set(W_KEYS, 1); run(0.5f); lv = 0;
+        for (i = 0; i < 80; i++) { int nn = 38 + i * 7 % 24; west_key(nn, 0.3f + 0.1f * (i % 8)); run(0.06f); for (k = BN - FS / 20; k < BN; k++) lv = fmaxf(lv, fabsf(BL[k] - BL[k - 1])); if (i & 1) west_key_up(nn); }
+        snprintf(d, sizeof d, "(largest step %.4f)", lv); check(lv < 0.05f, "played fast: no clicks", d);
+        west_filter(5); west_set(W_ATTACK, 0.2f); west_patch(3); check(west_filter_now() == 5 && west_get(W_ATTACK) == 0.2f, "a patch leaves the filter's kind and the envelope", ""); west_plain(); check(west_filter_now() == 0, "plain: LOW", "");
     }
     {                                    /* the filter's kinds: a sine through each, against the sums' own arithmetic */
         double worst = 0, flat = 0, step = 0;

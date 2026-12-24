@@ -56,7 +56,7 @@ int main(void)
     turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
     for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
-    check(n == 50 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    check(n == 56 && cc[73] == 96 && cc[70] == 127 && cc[77] == 0 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -101,9 +101,15 @@ int main(void)
     c(14, 90); ln(14, 80); ln(46, 0); ch(13, 14, 70); turns(3, &t);
     check(fabsf(west_get(W_CROSS) - 90 / 127.0f) < 1e-6f && west_leaning(W_CROSS) == 0.25f && west_get(W_OWN + 2 * WEST_NOWN + T_CROSS) == 70 / 128.0f, "the deep timbres: a unit's, a voice's, a lean");
     { uint8_t on1[4] = {9, 0x90, 60, 100}, on2[4] = {9, 0x9C, 64, 90}, off2[4] = {8, 0x8C, 64, 0}; int a, b, k;
-      clear(); link_packet(on1); for (k = 0; k < 3 && west_note_now(k) != 60; k++); a = west_note_now(k) == 60 && west_voice_on(k); link_packet(on1); a &= !west_voice_on(k);
+      clear(); c(77, 0); c(70, 127); link_packet(on1); for (k = 0; k < 3 && west_note_now(k) != 60; k++); a = west_note_now(k) == 60 && west_voice_on(k); link_packet(on1); a &= !west_voice_on(k);
       link_packet(on2); b = west_note_now(2) == 64 && west_voice_on(2); turns(3, &t); b &= vcc[2][90] == 64 && cc[82] == 127 && (k == 2 || vcc[k][90] == 60); link_packet(off2); b &= !west_voice_on(2);
       check(a, "a key: a voice swells in, again lets it go"); check(b, "a key on a voice's channel: held, and the app told"); }
+    { uint8_t on[4] = {9, 0x90, 67, 100}, off[4] = {8, 0x80, 67, 64}, soft[4] = {9, 0x90, 67, 0}; int k, a, b, e;
+      c(77, 127); link_packet(on); for (k = 0; k < 3 && west_note_now(k) != 67; k++); a = west_voice_on(k); link_packet(on); a &= west_voice_on(k); link_packet(off); a &= !west_voice_on(k);
+#define SOUNDS(n) ({ int q, y = 0; for (q = 0; q < 4; q++) y += west_note_now(q) == (n) && west_voice_on(q); y; })
+      link_packet(on); c(64, 127); link_packet(soft); b = SOUNDS(67); c(64, 0); b &= !SOUNDS(67);
+      link_packet(on); c(64, 127); link_packet(off); link_packet(on); c(64, 0); e = SOUNDS(67); link_packet(off); e &= !SOUNDS(67);
+      check(a, "KEYS up: a key sounds while held"); check(b, "the pedal holds it"); check(e, "played again under the pedal: held by the key"); c(77, 0); }
     ch(12, 90, 52); ch(12, 90, 0); check(west_note_now(1) == -1, "a voice's note, and back to the chord");
     c(84, 5); ch(13, 84, 7); clear(); turns(20, &t); check(west_filter_now() == 5 && west_voice_filter_now(2) == 6 && west_voice_filter_now(0) == -1 && cc[84] == -1, "the filter's kind: a unit's, a voice's");
     c(84, 8); turns(20, &t); check(west_filter_now() == 5 && cc[84] == 5, "no such kind: put right"); c(84, 0); ch(13, 84, 0); check(west_voice_filter_now(2) == -1, "a voice back on the unit's");

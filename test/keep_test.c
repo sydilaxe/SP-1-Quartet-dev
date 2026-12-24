@@ -55,7 +55,10 @@ int main(void)
     west_filter(5); west_voice_filter(1, 6); west_keep(b); west_filter(0); west_voice_filter(1, -1);
     check(west_bring(b, n) && west_filter_now() == 5 && west_voice_filter_now(1) == 6, "the filters' kinds with it");
     b[n - 5] = 9; check(!west_bring(b, n), "a kind there isn't: refused");
-    west_keep(b); b[0] = 1; check(west_bring(b, n - 5) && west_filter_now() == 0 && west_voice_filter_now(1) == -1 && west_wave_now() == 1, "one kept before there were kinds: LOW");
+    west_keep(b); west_set(W_ATTACK, 0.1f); west_set(W_KEYS, 1); west_keep(b); west_plain(); check(west_bring(b, n) && west_get(W_KEYS) == 1 && west_get(W_ATTACK) < 0.11f, "the envelope with it");
+    { int k; for (k = 0; k < 17; k++) b[2 + 2 * 83 + k] = b[2 + 2 * W_NSET + k]; b[1] = 83; }
+    b[0] = 2; b[2 + 2 * 83 + 12] = 3; check(west_bring(b, 185) && west_filter_now() == 3 && west_get(W_KEYS) == 0 && west_get(W_ATTACK) > 0.75f && west_get(W_ATTACK) < 0.76f, "one kept before the envelopes: a drone's swell");
+    b[0] = 1; check(!west_bring(b, 185) && west_bring(b, 180) && west_filter_now() == 0 && west_voice_filter_now(1) == -1 && west_wave_now() == 1, "one kept before there were kinds: LOW");
     /* the power going at every point of a save: the old sound or the new one, never neither */
     memcpy(b, a, n); b[2] ^= 0x55; memcpy(was, mem, sizeof mem);
     for (ok = 1, i = 0; i < 4400; i += 1) {

@@ -30,6 +30,7 @@ resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter
 | **Page 2 · MOTION** | SLOPES (depth) | PACE (90 s to 3 s) | DRIFT | SYMMETRY (of the fold) |
 | **Page 3 · LOOP** | EBB | PINGS | LOW CUT | HIGH CUT |
 | **Page 4 · DEEP** | MORPH | FEEDBACK | CROSS | DRIVE |
+| **Page 5 · PLAY** | ATTACK | DECAY | SUSTAIN | RELEASE |
 | **TRACK n held** | that voice's LEVEL | FM RATIO (1/2 to 5) | OCTAVE (-1, 0, +1) | PAN |
 | **TRACK n held, after >>** | that voice's FOLD | FM | CUTOFF | RESONANCE |
 
@@ -40,6 +41,7 @@ resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter
 | TRACK n held + >> / << | its timbre on the faders / back to its level, ratio, octave and pan |
 | TRACK n held + VOL + / - | its own waveform: the unit's (all four lights), sine, triangle, square, saw |
 | PLAY held + >> / << | the **filter's kind**: LOW, SOFT LOW, BAND, WIDE BAND, SOFT HIGH, HIGH, NOTCH, PHASE |
+| PLAY held + VOL + / - | a MIDI keyboard's notes: while held / until pressed again |
 | PLAY | everything off, or back on |
 | >> / << | next / previous page |
 | VOL + / - | volume |
@@ -58,7 +60,11 @@ voice bend the next one's phase. DRIVE pushes the filter into its overload.
 
 The **filter's kind** is one chip's filter tapped in different places, as the Oberheim Xpander does it. The status lights
 show it as they show a patch. BAND, NOTCH and PHASE like CUTOFF moving (SLOPES moves it); SOFT HIGH and HIGH take the
-body away, so bring CUTOFF down. A patch leaves the kind as it is. Through the Brick app each voice can have its own.
+body away, so bring CUTOFF down. A patch leaves the kind as it is, and the envelope. Through the Brick app each voice can have its own.
+
+**PLAY** is each voice's envelope, for its TRACK button as well as a keyboard. It starts as a drone's: 1.5 s in, all the way
+up, 3 s out. ATTACK, DECAY and RELEASE go from 4 ms to 10 s; with SUSTAIN at the bottom a note is only struck, and dies
+away. (The status lights for page 5: all but the first.)
 
 A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
 voice back in the middle.
@@ -90,8 +96,9 @@ Units are told apart by their chips' factory IDs: each has its own drift, slopes
 
 ## With an app over USB
 
-Optional: everything above works on the SP-1 alone. **A MIDI keyboard** through any USB host plays it: a key swells a
-voice in and the same key lets it go, tuned in just intonation from the root. A chord button takes the voices back.
+Optional: everything above works on the SP-1 alone. **A MIDI keyboard** through any USB host plays it: a key strikes a
+voice, harder is louder and brighter, and the same key lets it go; or, with PLAY held + VOL +, it sounds while the key or
+the sustain pedal is down. Tuned in just intonation from the root. A chord button takes the voices back.
 
 Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
 read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
