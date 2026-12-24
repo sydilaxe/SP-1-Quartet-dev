@@ -16,10 +16,11 @@ West-coast drones for the Teenage Engineering SP-1. Flash the same file on every
 Four voices, one per TRACK button, tuned in just intonation. Each is one path:
 
 **waveform** (sine, triangle, square, saw) with **FM** from a second sine → **wavefolder** → **24 dB/oct resonant
-low-pass**, after the kind in the Curtis CEM3372 → **gate**, which closes loudness and cutoff together.
+low-pass**, modelled on the Curtis CEM3372 → **gate**, which closes loudness and cutoff together.
 
 Each voice has a slow slope of its own that opens and closes it. With FOLD, FM and DRIFT down, a voice is its plain
-waveform. The filter models the behaviour (four poles, soft overload, self-oscillation), not the CEM3372's circuit.
+waveform. The filter is built from the CEM3372 datasheet's block diagram and figures, so the bass doesn't thin out as
+resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter.md) says what is from the chip and what is not.
 
 ## Controls
 

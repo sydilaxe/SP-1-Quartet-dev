@@ -352,6 +352,17 @@ int main(int argc, char **argv)
             snprintf(d, sizeof d, "(%d Hz)", z); check(z >= 219 && z <= 222, "keys: just, from the root", d);
         }
     }
+    {                                    /* the CEM3372's own: the passband as loud however high the resonance */
+        double a[2] = {0, 0};
+        for (i = 0; i < 2; i++) {
+            long k;
+            fresh(); west_patch(0); west_set(W_CUTOFF, 0.75f); west_set(W_SLOPES, 0); west_set(W_DRIFT, 0); west_set(W_EBB, 0);
+            west_set(W_RESONANCE, i ? 0.7f : 0.0f); west_note(0, 38); west_track(0); run(6);
+            for (k = BN - 2 * FS; k < BN; k++) a[i] += (double)BL[k] * BL[k];
+        }
+        snprintf(d, sizeof d, "(%+.2f dB)", 10 * log10(a[1] / a[0]));
+        check(fabs(10 * log10(a[1] / a[0])) < 0.5, "resonance: a low sine as loud with it", d);
+    }
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }
