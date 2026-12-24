@@ -1,0 +1,276 @@
+/* SPDX-License-Identifier: MIT */
+/* SP-1West's engine on the host: checks, and WAVs in OUTDIR, among them four units through a feedback mixer. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "west.h"
+#define FS 48000
+#define BLK 256
+static int fails;
+static const char *outdir = "build/test";
+static void check(int ok, const char *what, const char *d) { printf("%s %s %s\n", what, d, ok ? "ok" : "FAIL"); fails += !ok; }
+
+static void wav(const char *name, const float *l, const float *r, long n)
+{
+    char p[512];
+    uint32_t h[11] = {0x46464952, 36 + (uint32_t)n * 4, 0x45564157, 0x20746D66, 16, 0x00020001, FS, FS * 4, 0x00100004, 0x61746164, (uint32_t)n * 4};
+    FILE *f;
+    long i;
+    snprintf(p, sizeof p, "%s/%s", outdir, name);
+    if (!(f = fopen(p, "wb")))
+        return;
+    fwrite(h, 4, 11, f);
+    for (i = 0; i < n; i++) {
+        int16_t s[2] = {(int16_t)lrintf(32767 * fmaxf(-1, fminf(1, l[i]))), (int16_t)lrintf(32767 * fmaxf(-1, fminf(1, r[i])))};
+        fwrite(s, 2, 2, f);
+    }
+    fclose(f);
+}
+typedef struct { double rms; float peak, step; int bad; } st_t;
+static float *BL, *BR;                   /* the last run's sound */
+static long BN;
+static float ll;
+static st_t run(double sec)
+{
+    st_t s = {0, 0, 0, 0};
+    long i, k;
+    BN = (long)(sec * FS / BLK) * BLK;
+    BL = realloc(BL, sizeof(float) * BN);
+    BR = realloc(BR, sizeof(float) * BN);
+    for (k = 0; k < BN; k += BLK)
+        west_render(BL + k, BR + k, BLK);
+    for (i = 0; i < BN; i++) {
+        float a = fmaxf(fabsf(BL[i]), fabsf(BR[i]));
+        if (!isfinite(BL[i]) || !isfinite(BR[i]))
+            s.bad++;
+        s.rms += (double)BL[i] * BL[i] + (double)BR[i] * BR[i];
+        s.peak = fmaxf(s.peak, a);
+        s.step = fmaxf(s.step, fabsf(BL[i] - ll));
+        ll = BL[i];
+    }
+    s.rms = 10 * log10(s.rms / (2 * BN) + 1e-20);
+    return s;
+}
+/* how strong hz is in the last run's end (a Blackman-Harris window), as an amplitude */
+static double tone(double hz)
+{
+    long n = 2 * FS, o = BN - n, i;
+    double c = 0, s = 0, w0 = 0;
+    for (i = 0; i < n; i++) {
+        double x = 2 * M_PI * i / n, w = 0.35875 - 0.48829 * cos(x) + 0.14128 * cos(2 * x) - 0.01168 * cos(3 * x);
+        c += w * BL[o + i] * cos(2 * M_PI * hz * i / FS);
+        s += w * BL[o + i] * sin(2 * M_PI * hz * i / FS);
+        w0 += w;
+    }
+    return 2 * sqrt(c * c + s * s) / w0;
+}
+static double db(double x) { return 20 * log10(x + 1e-12); }
+static void fresh(void) { west_unit(0); west_init(); ll = 0; }
+/* one plain, still voice */
+static void still(void)
+{
+    fresh();
+    west_set(W_SLOPES, 0);
+    west_set(W_DRIFT, 0);
+    west_set(W_EBB, 0);
+    west_track(0);
+}
+
+int main(int argc, char **argv)
+{
+    char d[200];
+    st_t s, z;
+    int i, j, ok;
+    double f0 = 440 * pow(2, (38 - 69) / 12.0);
+    if (argc > 1)
+        outdir = argv[1];
+
+    fresh();
+    s = run(2);
+    check(s.peak == 0, "start: silent until PLAY", "");
+
+    still();
+    run(12);
+    s = run(3);
+    {
+        double a = tone(f0), h = 0;
+        for (i = 2; i < 12; i++)
+            h += pow(tone(i * f0), 2);
+        snprintf(d, sizeof d, "(harmonics %.0f dB)", db(sqrt(h) / a));
+        check(a > 0.02 && db(sqrt(h) / a) < -45, "pure: SINE is a sine", d);
+    }
+
+    still();                             /* folded hard: between the harmonics there must be nothing (no aliases) */
+    west_set(W_FOLD, 1);
+    west_set(W_VOICE + V_OCTAVE, 1);
+    west_root(24);
+    run(12);
+    s = run(3);
+    {
+        double f = 440 * pow(2, (62 - 69) / 12.0) * 2, a = tone(f), al = 0;
+        for (i = 41; i < 80; i++)        /* where the harmonics over 24 kHz would come back down */
+            al = fmax(al, tone(fabs(48000 - i * f)));
+        al = fmax(al, tone(f * 1.37));
+        al = fmax(al, tone(f * 0.61));
+        snprintf(d, sizeof d, "(%.0f dB)", db(al / a));
+        check(db(al / a) < -70, "folder: harmonics only, no aliases", d);
+    }
+
+    still();                             /* the filter: a saw, wide open and closed two octaves over the note */
+    west_wave(WAVE_SAW);
+    run(12);
+    run(3);
+    {
+        double o1 = tone(f0), o16 = tone(16 * f0), c1, c16;
+        west_set(W_CUTOFF, 0.25);
+        run(2);
+        run(3);
+        c1 = tone(f0);
+        c16 = tone(16 * f0);
+        snprintf(d, sizeof d, "(16th harmonic %.0f dB, the note %.1f dB)", db(c16 / o16), db(c1 / o1));
+        check(db(c16 / o16) < -40 && db(c1 / o1) > -9, "cutoff: takes the top, leaves the note", d);
+        west_set(W_CUTOFF, 0.35);
+        west_set(W_RESONANCE, 0);
+        run(2);
+        run(3);
+        for (c1 = 0, i = 3; i < 9; i++)
+            c1 = fmax(c1, tone(i * f0) / tone(f0));
+        west_set(W_RESONANCE, 0.8);
+        run(2);
+        s = run(3);
+        for (c16 = 0, i = 3; i < 9; i++)
+            c16 = fmax(c16, tone(i * f0) / tone(f0));
+        snprintf(d, sizeof d, "(%+.1f dB)", db(c16 / c1));
+        check(db(c16 / c1) > 8 && !s.bad, "resonance: a peak at the cutoff", d);
+        west_set(W_RESONANCE, 1);
+        ok = 1;
+        for (i = 0; i <= 20; i++) {      /* singing, swept across its range */
+            west_set(W_CUTOFF, i / 20.0f);
+            s = run(0.5);
+            ok &= !s.bad && s.peak < 0.9f;
+        }
+        check(ok, "resonance: singing, steady across the cutoff", "");
+    }
+
+    fresh();                             /* the controls, quickly */
+    west_play();
+    run(8);
+    ok = 1;
+    for (i = 0; i < WEST_NCHORD; i++) { west_chord((i + 1) % 4); s = run(1); ok &= s.step < 0.06f && !s.bad; }
+    for (i = 0; i < WEST_NWAVE; i++) { west_wave(i == 3 ? 0 : i == 0 ? 1 : 0); s = run(1); ok &= s.step < 0.06f && !s.bad; }
+    for (i = 0; i < W_NSET; i++) { float x = west_get(i); west_set(i, 1 - x); s = run(0.4); west_set(i, x); z = run(0.4); ok &= s.step < 0.12f && z.step < 0.12f && !s.bad; }
+    snprintf(d, sizeof d, "(largest step %.3f)", fmaxf(s.step, z.step));
+    check(ok, "controls: chords, waveforms, every fader: no click", d);
+    west_play();
+    run(28);
+    s = run(1);
+    check(s.peak == 0, "play again: fades to silence", "");
+
+    srand(1);                            /* anything at once, any patch, in range */
+    ok = 1;
+    z.peak = 0;
+    for (i = 0; i < 60; i++) {
+        if (i % 6 == 0) { west_unit((uint32_t)i); west_init(); west_play(); run(6); }
+        west_patch(i % WEST_NPATCH);
+        west_chord(rand() % 4);
+        west_root(rand() % 25 - 12);
+        west_wave(rand() % 4);
+        for (j = 0; j < W_NSET; j++)
+            if (rand() % 2) west_set(j, rand() % 5 * 0.25f);
+        s = run(1.5);
+        ok &= !s.bad && s.peak < 1.0f;
+        z.peak = fmaxf(z.peak, s.peak);
+    }
+    snprintf(d, sizeof d, "(peak %.2f)", z.peak);
+    check(ok, "anything at once: in range", d);
+
+    ok = 1;
+    for (i = 0; i < WEST_NPATCH; i++) {
+        char nm[64];
+        fresh();
+        west_patch(i);
+        west_play();
+        s = run(20);
+        printf("  %-7s %.1f dBFS, peak %.2f\n", west_patch_name(i), s.rms, s.peak);
+        ok &= !s.bad && s.rms > -36 && s.peak < 0.95f;
+        snprintf(nm, sizeof nm, "patch-%d-%s.wav", i + 1, west_patch_name(i));
+        wav(nm, BL, BR, BN);
+    }
+    check(ok, "patches: all sound, in range", "");
+
+    {                                    /* four units, then the same through a feedback mixer */
+        enum { U = 4, SEC = 100 };
+        long n = (long)SEC * FS / BLK * BLK, k;
+        static const int PAT[U] = {0, 1, 2, 6};
+        float *u[U][2], *ol = calloc(n, 4), *or_ = calloc(n, 4), *dl[U];
+        double e[U], worst = 0, pk = 0;
+        int a, b;
+        for (a = 0; a < U; a++) {
+            west_unit(0x1000u + a);      /* (near numbers: the hardest to tell apart) */
+            west_init();
+            west_play();
+            run(SEC);
+            u[a][0] = malloc(n * 4);
+            memcpy(u[a][0], BL, n * 4);
+        }
+        west_unit(0x1000u);
+        west_init();
+        west_play();
+        run(SEC);
+        check(!memcmp(BL, u[0][0], n * 4), "units: the same one, the same sound", "");
+        for (a = 0; a < U; a++)
+            for (e[a] = 0, k = n / 2; k < n; k++)
+                e[a] += (double)u[a][0][k] * u[a][0][k];
+        for (a = 0; a < U; a++)
+            for (b = a + 1; b < U; b++) {
+                double c = 0;
+                for (k = n / 2; k < n; k++)
+                    c += (double)u[a][0][k] * u[b][0][k];
+                worst = fmax(worst, fabs(c) / sqrt(e[a] * e[b]));
+            }
+        snprintf(d, sizeof d, "(correlation at most %.2f)", worst);
+        check(worst < 0.7, "units: four on the same patch move apart", d);
+
+        for (a = 0; a < U; a++) {        /* the demo: a patch each, swelling in one by one */
+            west_unit(0xBEEF00u + a);
+            west_init();
+            west_patch(PAT[a]);
+            west_set(W_EBB, 0.7f);
+            west_set(W_PACE, 0.6f);
+            west_set(W_PINGS, a == 0 ? 0.25f : 0.0f);
+            run(a * 5.0 + 0.02);
+            west_play();
+            memset(u[a][0], 0, n * 4);
+            u[a][1] = calloc(n, 4);
+            run(SEC - a * 5.0);
+            memcpy(u[a][0] + n - BN, BL, BN * 4);
+            memcpy(u[a][1] + n - BN, BR, BN * 4);
+            dl[a] = calloc(FS * 2, 4);
+        }
+        {                                /* each channel's send goes round a delay into its neighbour, darkened, softly
+                                          * limited: a stand-in for a real mixer, not a model of one */
+            static const int T[U] = {17011, 23017, 31019, 40009};
+            float lpz[U] = {0}, hpz[U] = {0};
+            for (k = 0; k < n; k++) {
+                float back[U], fade = k > n - 6 * FS ? (float)(n - k) / (6 * FS) : 1;
+                for (a = 0; a < U; a++)
+                    back[a] = dl[a][k % T[a]];
+                for (a = 0; a < U; a++) {
+                    float x = 0.5f * (u[a][0][k] + u[a][1][k]) + 0.62f * back[(a + 1) % U] - 0.33f * back[(a + 2) % U];
+                    lpz[a] += 0.25f * (x - lpz[a]);
+                    hpz[a] += 0.006f * (lpz[a] - hpz[a]);
+                    dl[a][k % T[a]] = tanhf(1.05f * (lpz[a] - hpz[a]));
+                }
+                ol[k] = fade * 0.75f * (0.5f * (u[0][0][k] + u[1][0][k] + u[2][0][k] + u[3][0][k]) + 0.6f * (back[0] + back[2]));
+                or_[k] = fade * 0.75f * (0.5f * (u[0][1][k] + u[1][1][k] + u[2][1][k] + u[3][1][k]) + 0.6f * (back[1] + back[3]));
+                pk = fmax(pk, fmaxf(fabsf(ol[k]), fabsf(or_[k])));
+            }
+        }
+        wav("four-units-feedback.wav", ol, or_, n);
+        snprintf(d, sizeof d, "(peak %.2f)", pk);
+        check(pk < 1.0, "four units through a feedback mixer", d);
+    }
+    printf("PASS: %d failed\n", fails);
+    return fails != 0;
+}

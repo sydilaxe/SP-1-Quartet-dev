@@ -1,0 +1,73 @@
+# SP-1West
+
+West-coast drones for the Teenage Engineering SP-1. Made for several units at once, each into its own channel of a
+feedback mixer: flash the same file on all of them and put them anywhere.
+
+> **Not yet run on a real SP-1.** It builds, the engine passes its tests, and the platform code is SP-1Drone's, but
+> this binary has not been on hardware. Try it on one unit first, with the volume low.
+
+## The sound
+
+Four voices, one per TRACK button, tuned in just intonation. Each is one path:
+
+**waveform** (sine, triangle, square, saw) with **FM** from a second sine → **wavefolder** → **24 dB/oct resonant
+low-pass**, after the kind in the Curtis CEM3372 → **gate**, which closes loudness and cutoff together.
+
+Each voice has a slow slope of its own that opens and closes it. With FOLD, FM and DRIFT down, a voice is its plain
+waveform. The filter models the behaviour (four poles, soft overload, self-oscillation), not the CEM3372's circuit.
+
+## Controls
+
+| Faders | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| **Page 1 · TONE** | FOLD | FM | CUTOFF | RESONANCE |
+| **Page 2 · MOTION** | SLOPES (depth) | PACE (90 s to 3 s) | DRIFT | SYMMETRY (of the fold) |
+| **Page 3 · LOOP** | EBB | PINGS | LOW CUT | HIGH CUT |
+| **TRACK n held** | that voice's LEVEL | FM RATIO (1/2 to 5) | OCTAVE (-1, 0, +1) | PAN |
+
+| Buttons | |
+|---|---|
+| TRACK 1-4, tap | voice on (swells in) or off (fades) |
+| TRACK 1-4, hold | the faders are that voice's |
+| PLAY | everything off, or back on |
+| >> / << | next / previous page |
+| VOL + / - | volume |
+| FUNCTION + TRACK 1-4 | chord: FIFTHS, MINOR, HARMONIC (2:3:5:7), SUS |
+| FUNCTION + PLAY | waveform: sine, triangle, square, saw |
+| FUNCTION + >> / << | patch: SINE, FOLD, HOLLOW, REED, GLASS, BRASS, TIDAL, GROWL |
+| FUNCTION + VOL + / - | root, a semitone (D1 to D4; starts on D2) |
+| FUNCTION, hold | on (1.5 s), off (2.5 s) |
+| TRACK 1 + 4, hold 3 s | bootloader |
+
+After a page or patch change a light blinks until its fader reaches the stored value, so nothing jumps. Nothing is
+saved at power off.
+
+## With a feedback mixer
+
+- One SP-1's headphone jack to each channel. The SP-1 has no audio input: the feedback happens in the mixer.
+- **EBB** sinks the whole unit slowly and brings it back, so the feedback is left ringing alone. Each unit has its own
+  timing, so they trade places.
+- **LOW CUT** and **HIGH CUT** keep out what would build up in the loop. **PINGS** strikes it.
+- **DRIFT** also sets how far units sit out of tune with each other (up to 6 cents): down for one locked chord, up for
+  slow beating.
+- Start with the mixer's feedback down, and keep a limiter before the speakers.
+
+Units are told apart by their chips' factory IDs: each has its own drift, slopes and tuning. There is no sync.
+
+## Flashing
+
+[Solderless updater](https://solderless.engineering) in Chrome or Edge: hold TRACK 1 + TRACK 4 while plugging in USB,
+choose `sp1west.bin`, flash, replug. The same hold always gets back to the bootloader. The original Teenage Engineering
+firmware can't be read off the SP-1 or put back this way.
+
+## Building
+
+```bash
+make test       # checks, and WAVs in build/test (four-units-feedback.wav is the demo)
+make firmware   # sp1west.bin: needs Zephyr v4.3.1 (ZEPHYR_BASE) and Zephyr SDK 0.17.4 (ZEPHYR_SDK_INSTALL_DIR)
+make bench      # Cortex-M4 cycle estimate (pip install unicorn capstone)
+```
+
+`engine/` is the sound, new for this and with none of FRASIL's code. `firmware/` and `boards/` are SP-1Drone's, after
+[chattock/sp1-tape-looper](https://github.com/chattock/sp1-tape-looper) (MIT) and
+[timknapen/SP-1-dev](https://github.com/timknapen/SP-1-dev). MIT licence. Not made or endorsed by Teenage Engineering.
