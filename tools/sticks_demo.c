@@ -4,6 +4,7 @@
  *      (right), most on the units that are forward
  *   2  a pair of units each: the left stick is units 1 and 2 (left), the right one 3 and 4; CUTOFF and FOLD
  *   3  both on all four: the left stick CUTOFF and FOLD, the right one RESONANCE (up) and FM (right)
+ *   4  as 3, for subtle shifts: a quarter of the range, and every move glides (1.5 s)
  * as offsets from each unit's own settings. The engine is the firmware's; the mix is a plain sum. */
 #include <math.h>
 #include <stdio.h>
@@ -45,6 +46,7 @@ int main(int argc, char **argv)
     float *o = calloc(nb * WEST_BLOCK * 2, 4), l[WEST_BLOCK], r[WEST_BLOCK];
     int u, v, i;
     for (u = 0; u < 4; u++) {
+        float g[4] = {0};
         west_unit(0xBEEF00u + u); west_init(); west_patch(0); west_wave(WAVE[u]); west_chord(2);
         west_set(W_SLOPES, 0.15f); west_set(W_DRIFT, 0.4f); west_set(W_EBB, 0); west_set(W_PINGS, 0);
         for (v = 0; v < 4; v++) west_set(W_VOICE + 4 * v + V_OCTAVE, OCT[u]);
@@ -53,13 +55,18 @@ int main(int argc, char **argv)
             float t = k * (float)WEST_BLOCK / FS, lx, ly, rx, ry, w, f, pan = CX[u] * 0.5f;
             float cut, fold, fm = 0, res = 0.38f;
             (mode == 1 ? sticks : both)(t < 0 ? 0 : t, &lx, &ly, &rx, &ry);
+            if (mode == 4) {
+                float in[4] = {lx, ly, rx, ry};
+                for (i = 0; i < 4; i++) g[i] += (0.25f * in[i] - g[i]) * (float)WEST_BLOCK / FS / 0.5f;
+                lx = g[0]; ly = g[1]; rx = g[2]; ry = g[3];
+            }
             w = mode != 1 ? 1 : (1 + CX[u] * lx) * (1 + CY[u] * ly);          /* 1 in the middle, 4 in the unit's own corner */
             f = clampf(w, 0, 1);
             cut = ry; fold = rx;
             if (mode == 2) {
                 pan = u < 2 ? -0.7f : 0.7f;
                 if (u < 2) cut = ly, fold = lx;
-            } else if (mode == 3) {
+            } else if (mode >= 3) {
                 cut = ly; fold = lx; fm = 0.6f * clampf(rx, 0, 1); res = clampf(0.38f + ry * (ry > 0 ? 0.45f : 0.38f), 0, 1);
             }
             if (k % 2 == 0) {                                 /* the sticks, 94 times a second */
