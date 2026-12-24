@@ -1133,13 +1133,9 @@ int main(void)
 			last_vol = vol;
 		}
 
-		/* the app: what it asks, then what changed here */
-		{
-			struct midi_pkt p;
-			while (k_msgq_get(&midi_in, &p, K_NO_WAIT) == 0) link_packet(p.b);
-			if (atomic_cas(&g_link_again, 1, 0)) link_resend();
-			link_run((uint32_t)now);
-		}
+		/* the app: what changed here (what it asks: at the loop's end) */
+		if (atomic_cas(&g_link_again, 1, 0)) link_resend();
+		link_run((uint32_t)now);
 
 		/* FUNCTION held alone: power off (a hold used with another button is a modifier, not a power-off) */
 		if (fn) {
@@ -1232,7 +1228,11 @@ int main(void)
 			stat_next = now + 1000;
 			status_line(ui.page);
 		}
-		k_msleep(10);
+
+		/* 10 ms to the next scan, seeing to MIDI as it comes: a keyboard's notes are not held up for it */
+		int64_t until = k_uptime_get() + 10, left;
+		struct midi_pkt p;
+		while ((left = until - k_uptime_get()) > 0 && k_msgq_get(&midi_in, &p, K_MSEC(left)) == 0) link_packet(p.b);
 	}
 	return 0;
 }
