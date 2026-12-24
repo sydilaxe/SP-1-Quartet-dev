@@ -58,7 +58,9 @@ Units are told apart by their chips' factory IDs: each has its own drift, slopes
 
 Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
 read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
-too. The faders and buttons keep working, and a fader the app has moved waits for pick-up. The sound also goes to the
+too. The faders and buttons keep working. An app's sticks *lean* on a
+setting without moving it: the fader sets the sound, the stick shifts it from there, both at once. If an app moves the
+setting itself, its fader waits for pick-up. The sound also goes to the
 host as USB audio, 16 or 24-bit stereo. The built-in speaker is off while a host is connected.
 
 Connected to a host, a unit does not charge its battery. From a plain charger it does.

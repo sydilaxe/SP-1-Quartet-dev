@@ -47,6 +47,9 @@ void west_init(void);                    /* silent, every setting at its start *
 
 float west_get(int s);
 void west_set(int s, float x);
+void west_lean(int s, float by);         /* pushes a setting from where its fader has it, -1..1, 0 not at all: west_get
+                                          * and the fader don't see it, so both can move at once */
+float west_leaning(int s);
 void west_track(int v);                  /* voice v on (it swells in) or off (it fades) */
 int west_voice_on(int v);
 void west_play(void);                    /* everything off (remembered), or back on (at first: all four) */

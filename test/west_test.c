@@ -271,6 +271,16 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "(peak %.2f)", pk);
         check(pk < 1.0, "four units through a feedback mixer", d);
     }
+    {                                    /* a lean sounds as the fader moved as far would */
+        static float al[48000 * 6];
+        double worst = 0;
+        long k, n = (long)6 * FS / BLK * BLK;
+        fresh(); west_set(W_CUTOFF, 0.5f); west_lean(W_CUTOFF, 0.1f); west_set(W_FOLD, 0.9f); west_lean(W_FOLD, 0.5f); west_play(); run(6);
+        memcpy(al, BL, n * 4);
+        fresh(); west_set(W_CUTOFF, 0.6f); west_set(W_FOLD, 1.0f); west_play(); run(6);
+        for (k = 0; k < n; k++) worst = fmax(worst, fabs((double)al[k] - BL[k]));
+        check(worst < 1e-3 && BN >= n, "leans: the same sound as the fader there, and no further than its end", "");
+    }
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }

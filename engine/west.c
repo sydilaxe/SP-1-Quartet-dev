@@ -108,12 +108,12 @@ static const struct {
 };
 
 static struct {
-    float set[W_NSET];
+    float set[W_NSET], lean[W_NSET];
     int chord, root, wave, patch;
     uint8_t on, kept;
 } st;
 /* what the render reads, each a word: set by the main loop, taken at a block's start */
-static volatile float c_set[W_NSET], c_hz[NV];
+static volatile float c_set[W_NSET] /* the setting and its lean */, c_hz[NV];
 static volatile uint32_t c_on;
 static volatile int c_wave;
 
@@ -548,6 +548,8 @@ void west_init(void)
     st.root = 38;                        /* D2 */
     st.on = 0;
     st.kept = 0x0F;
+    for (i = 0; i < W_NSET; i++)
+        west_lean(i, 0.0f);
     for (i = 0; i < NV; i++) {
         west_set(W_VOICE + 4 * i + V_LEVEL, 0.75f);
         west_set(W_VOICE + 4 * i + V_OCTAVE, 0.5f);
@@ -561,15 +563,28 @@ void west_init(void)
     c_on = 0u;
     notes();
     for (i = 0; i < W_NSET; i++)
-        P[i] = st.set[i];
+        P[i] = c_set[i];
 }
 
 float west_get(int s) { return s >= 0 && s < W_NSET ? st.set[s] : 0.0f; }
+static void lean(int s)
+{
+    if (s >= 0 && s < W_NSET)
+        c_set[s] = clampf(st.set[s] + st.lean[s], 0.0f, 1.0f);
+}
 void west_set(int s, float x)
 {
     if (s >= 0 && s < W_NSET)
-        c_set[s] = st.set[s] = clampf(x, 0.0f, 1.0f);
+        st.set[s] = clampf(x, 0.0f, 1.0f);
+    lean(s);
 }
+void west_lean(int s, float by)
+{
+    if (s >= 0 && s < W_NSET)
+        st.lean[s] = clampf(by, -1.0f, 1.0f);
+    lean(s);
+}
+float west_leaning(int s) { return s >= 0 && s < W_NSET ? st.lean[s] : 0.0f; }
 void west_track(int v)
 {
     if (v >= 0 && v < NV)

@@ -5,7 +5,7 @@ macOS, Windows, iOS and Android need no driver. The unit is `link/link.c`; `test
 
 ## Settings, both ways
 
-Control changes. The unit takes them on any channel but 16 and sends them on channel 1. It sends what changed at its
+Control changes. The unit takes them on any channel but 15 and 16 and sends them on channel 1. It sends what changed at its
 own controls, and corrects a value it could not take. It does not echo what it took.
 
 | CC | What | Value |
@@ -22,6 +22,15 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 102-105 | voice 1: LEVEL, RATIO, OCTAVE, PAN | 0-127 |
 | 106-117 | voices 2, 3, 4, the same | 0-127 |
 | 123 | all voices off (to the unit only) | any |
+
+## Leans, app to unit
+
+For sticks. A lean pushes a setting away from where its fader has it and leaves the setting alone: the fader keeps
+working under it with no pick-up, and at 0 the sound is the fader's again. The two add, and stop at the ends.
+
+On channel 15, the settings' own CC numbers, 64 the middle (no lean), 0 all the way down, 127 up. CC 20-31 take a
+second, fine half on CC 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 have the coarse one
+only. CC 123 stands everything up. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
 
 ## Who is who
 

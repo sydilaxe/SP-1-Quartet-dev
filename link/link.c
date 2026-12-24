@@ -14,6 +14,8 @@
 #define CC_ROOT 89                       /* its MIDI note */
 #define CC_OWN 102                       /* 102..117: voice 1's LEVEL, RATIO, OCTAVE, PAN, voice 2's ... */
 #define CC_ALL_OFF 123
+#define FINE 32                          /* a CC's low seven bits: its number and this */
+#define LEAN_CH 14                       /* leans' channel (15 to a musician): the same CCs, 64 the middle */
 #define METER_CH 15                      /* the meters' channel (16 to a musician): nothing else is on it */
 #define PER_RUN 8                        /* messages a turn, at most */
 #define APP_MS 4000u
@@ -31,6 +33,7 @@ static bool have_app, just_heard, answer;
 static uint8_t sx[8];                    /* a SysEx coming in */
 static int sx_n;                         /* -1: not in one, or too long to be ours */
 static uint8_t meter[6];
+static uint8_t coarse[12];               /* pages 1 to 3's leans: their high halves */
 
 static int cc_of(int s)
 {
@@ -73,6 +76,7 @@ void link_init(const struct link_io *i, uint32_t u)
     sx_n = -1;
     have_app = just_heard = answer = false;
     memset(meter, 0xFF, sizeof meter);
+    memset(coarse, 64, sizeof coarse);
     link_resend();
 }
 
@@ -113,6 +117,29 @@ static void control(int cc, int val)
     told[s] = (int16_t)val;
 }
 
+static void upright(void)
+{
+    int s;
+    memset(coarse, 64, sizeof coarse);
+    for (s = 0; s < W_NSET; s++)
+        west_lean(s, 0.0f);
+}
+
+/* a push on a setting, from where its fader has it. In two halves for pages 1 to 3 (16384 steps): the high one alone
+ * takes the low as 0, as MIDI has it */
+static void lean(int cc, int val)
+{
+    int s = cc - CC_PAGES, fine = s - FINE;
+    if (cc >= CC_OWN && cc < CC_OWN + 4 * WEST_NV)
+        west_lean(W_VOICE + cc - CC_OWN, (float)(val - 64) * (1.0f / 64.0f));
+    else if (s >= 0 && s < W_VOICE)
+        coarse[s] = (uint8_t)val, west_lean(s, (float)(val - 64) * (1.0f / 64.0f));
+    else if (fine >= 0 && fine < W_VOICE)
+        west_lean(fine, (float)(coarse[fine] * 128 + val - 8192) * (1.0f / 8192.0f));
+    else if (cc == CC_ALL_OFF)
+        upright();
+}
+
 static void sysex(uint8_t b)
 {
     if (b == 0xF0u)
@@ -129,6 +156,7 @@ static void sysex(uint8_t b)
     if (sx_n == 5 && sx[1] == 0x7Du && sx[2] == 0x51u) {
         if (sx[3] == 0x01u) {            /* HELLO: who are you, and everything you have */
             answer = just_heard = true;
+            upright();
             link_resend();
         } else if (sx[3] == 0x03u) {     /* HERE: still here */
             just_heard = true;
@@ -142,7 +170,11 @@ void link_packet(const uint8_t p[4])
     int i, n = 0;
     switch (p[0] & 0x0Fu) {
     case 0x0B:
-        if ((p[1] & 0xF0u) == 0xB0u && (p[1] & 0x0Fu) != METER_CH && p[2] < 128u && p[3] < 128u)
+        if ((p[1] & 0xF0u) != 0xB0u || (p[1] & 0x0Fu) == METER_CH || p[2] > 127u || p[3] > 127u)
+            return;
+        if ((p[1] & 0x0Fu) == LEAN_CH)
+            lean(p[2], p[3]);
+        else
             control(p[2], p[3]);
         return;
     case 0x04: case 0x07: n = 3; break;
@@ -179,6 +211,10 @@ void link_run(uint32_t now)
         just_heard = false;
         have_app = true;
         heard = now;
+    }
+    if (have_app && now - heard >= APP_MS) {   /* gone: what it was leaning on stands up again */
+        have_app = false;
+        upright();
     }
     if (answer) {
         if (!i_am())

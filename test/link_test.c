@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* The link on the host: a unit and a stand-in for the app. */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "link.h"
@@ -21,6 +22,7 @@ static int volume(int s) { if (s >= 0) vol = s; return vol; }
 static void mv(int s) { moved = s; }
 static const struct link_io IO = {sendp, volume, mv};
 static void c(int n, int v) { uint8_t p[4] = {0x0B, 0xB0, n, v}; link_packet(p); }
+static void ln(int n, int v) { uint8_t p[4] = {0x0B, 0xBE, n, v}; link_packet(p); }
 static void hello(int k) { uint8_t a[4] = {4, 0xF0, 0x7D, 0x51}, b[4] = {6, k, 0xF7, 0}; link_packet(a); link_packet(b); }
 static void clear(void) { memset(cc, 0xFF, sizeof cc); npkt = meters = sxn = 0; moved = -2; }
 static void turns(int n, uint32_t *t) { static float l[256], r[256]; while (n--) { west_render(l, r, 256); link_run(*t += 10); } }
@@ -56,6 +58,15 @@ int main(void)
     for (i = 0; i < 200000; i++) { static uint32_t x = 1; uint8_t p[4]; x ^= x << 13; x ^= x >> 17; x ^= x << 5; memcpy(p, &x, 4); link_packet(p); if (i % 50 == 0) link_run(t += 10); }
     for (n = 1, i = 0; i < W_NSET; i++) n &= west_get(i) >= 0 && west_get(i) <= 1;
     check(n && west_root_now() >= WEST_ROOT_LO && west_root_now() <= WEST_ROOT_HI && vol <= 20, "noise: nothing out of range");
+    hello(1); west_set(W_FOLD, 0.5f); turns(10, &t); clear();
+    ln(20, 66); ln(52, 32); turns(2, &t);
+    check(fabsf(west_leaning(W_FOLD) - 288.0f / 8192) < 1e-6f && west_get(W_FOLD) == 0.5f && moved == -2 && cc[20] < 0,
+          "a lean: fine steps, the fader's setting left alone");
+    west_set(W_FOLD, 0.3f);
+    check(west_leaning(W_FOLD) > 0.03f && west_get(W_FOLD) == 0.3f, "the fader moves under it");
+    ln(102, 0); ln(20, 64); check(west_leaning(W_FOLD) == 0 && west_leaning(W_VOICE) == -1, "the middle is no lean; a voice's level");
+    ln(22, 127); turns(300, &t); check(west_leaning(W_CUTOFF) > 0.9f, "it stays while the app does");
+    turns(200, &t); check(west_leaning(W_CUTOFF) == 0 && west_leaning(W_VOICE) == 0, "the app gone: no leans");
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }
