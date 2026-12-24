@@ -90,6 +90,12 @@ void west_patch(int i);                  /* a starting point for pages 1 and 2, 
 int west_patch_now(void);
 const char *west_patch_name(int i);
 
+/* the whole sound, to keep and to bring back: every setting, the chord, root, waveforms and notes (not leans). Brought
+ * back, the voices sounding stay on; with none, PLAY starts the ones that were */
+#define WEST_SOUND 180u
+uint32_t west_keep(uint8_t *b);          /* its length, WEST_SOUND */
+int west_bring(const uint8_t *b, uint32_t n);   /* 0: not a sound of ours, nothing changed */
+
 void west_render(float *l, float *r, uint32_t n);
 
 /* for the lights and the status line (any thread; a block old) */

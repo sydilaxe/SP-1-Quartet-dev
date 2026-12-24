@@ -22,7 +22,23 @@ static int volume(int s) { if (s >= 0) vol = s; return vol; }
 static void mv(int s) { moved = s; }
 static int shown;
 static void show(void) { shown++; }
-static const struct link_io IO = {sendp, volume, mv, show};
+static uint8_t slot[4][WEST_SOUND];
+static int kept, now_p;
+static int keep(int s, int w)
+{
+    if (w == LINK_KEEP) { west_keep(slot[s]); kept |= 1 << s; now_p = 8 + s; }
+    if (w == LINK_FORGET) kept &= ~(1 << s);
+    if (w == LINK_RESET) kept = 0;
+    return kept;
+}
+static int patch(int p)
+{
+    if (p >= 0 && p < 8) { west_patch(p); now_p = p; moved = -1; }
+    if (p >= 8 && p < 12 && (kept >> (p - 8) & 1) && west_bring(slot[p - 8], WEST_SOUND)) { now_p = p; moved = -1; }
+    return now_p;
+}
+static const struct link_io IO = {sendp, volume, mv, patch, keep, show};
+static void slot_msg(int what, int s) { uint8_t a[4] = {4, 0xF0, 0x7D, 0x51}, b[4] = {7, what, s, 0xF7}; link_packet(a); link_packet(b); }
 static void c(int n, int v) { uint8_t p[4] = {0x0B, 0xB0, n, v}; link_packet(p); }
 static void ln(int n, int v) { uint8_t p[4] = {0x0B, 0xBE, n, v}; link_packet(p); }
 static void ch(int h, int n, int v) { uint8_t p[4] = {0x0B, 0xB0 | (h - 1), n, v}; link_packet(p); }
@@ -40,7 +56,7 @@ int main(void)
     turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
     for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
-    check(n == 48 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    check(n == 49 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -90,6 +106,13 @@ int main(void)
       check(a, "a key: a voice swells in, again lets it go"); check(b, "a key on a voice's channel: held, and the app told"); }
     ch(12, 90, 52); ch(12, 90, 0); check(west_note_now(1) == -1, "a voice's note, and back to the chord");
     hello(4); check(shown == 1, "which one is this: the lights");
+    c(22, 33); ch(12, 13, 99); ch(12, 90, 55); slot_msg(5, 2); clear(); turns(20, &t);
+    check(kept == 4 && cc[88] == 4 && cc[87] == 10, "a sound kept in slot 3, and the app told");
+    c(87, 1); turns(20, &t); check(now_p == 1 && cc[22] != 33 && vcc[1][13] == 64, "another patch over it");
+    c(87, 10); turns(20, &t); check(now_p == 10 && cc[22] == 33 && vcc[1][13] == 99 && west_note_now(1) == 55, "and it is back, voices and notes too");
+    c(87, 9); turns(20, &t); check(cc[87] == 10 && cc[22] == 33, "an empty slot: nothing");
+    slot_msg(6, 2); turns(20, &t); check(cc[88] == 0, "forgotten"); slot_msg(5, 9); check(kept == 0, "no such slot");
+    kept = 15; slot_msg(6, 0x7F); turns(9, &t); check(cc[88] == 0, "the reset");
     printf("PASS: %d failed\n", fails);
     return fails != 0;
 }

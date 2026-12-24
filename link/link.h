@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define LINK_VERSION 1
+enum { LINK_MASK, LINK_KEEP, LINK_FORGET, LINK_RESET };
 
 /* what the platform gives */
 struct link_io {
@@ -13,6 +14,10 @@ struct link_io {
     int (*volume)(int set);              /* the output volume in steps, 0..20; set >= 0 sets it; what it is now */
     void (*moved)(int setting);          /* the app moved a fader's setting (west.h's number): it needs pick-up; -1: a
                                           * patch did, on every page and voice */
+    int (*patch)(int set);               /* 0..7 the patches, 8..11 the sounds kept in the SP-1; set >= 0 plays one (if it is
+                                          * there); which it is now */
+    int (*keep)(int slot, int what);     /* LINK_MASK: a bit a slot with a sound; LINK_KEEP: this sound into it;
+                                          * LINK_FORGET: empties it; LINK_RESET: all of them, and the first patch */
     void (*show)(void);                  /* the app asks which one this is: flash */
 };
 

@@ -12,6 +12,7 @@
 #define CC_WAVE 85
 #define CC_CHORD 86
 #define CC_PATCH 87
+#define CC_KEPT 88                       /* which of its four slots have a sound: a bit each; to the app only */
 #define CC_ROOT 89                       /* its MIDI note */
 #define CC_NOTE 90                       /* a voice's own note; 0: the chord's */
 #define CC_OWN 102                       /* 102..117: voice 1's LEVEL, RATIO, OCTAVE, PAN, voice 2's ... */
@@ -27,7 +28,7 @@
 #define LEAN_VOICE_CH 6                  /* 6..9: leans on voice 1's timbre, voice 2's ... */
 #define VOICE_CH 10                      /* 10..13: voice 1's timbre, voice 2's ... */
 
-enum { S_PATCH, S_WAVE, S_CHORD, S_ROOT, S_VOLUME, S_ON, S_VWAVE = S_ON + WEST_NV, S_NOTE = S_VWAVE + WEST_NV,
+enum { S_PATCH, S_KEPT, S_WAVE, S_CHORD, S_ROOT, S_VOLUME, S_ON, S_VWAVE = S_ON + WEST_NV, S_NOTE = S_VWAVE + WEST_NV,
        S_SET = S_NOTE + WEST_NV };
 _Static_assert(W_VOICE == 12 && W_OWN == 28, "the CC numbers follow west.h's settings");
 #define NS (S_SET + W_NSET)
@@ -49,7 +50,7 @@ static uint8_t coarse[W_NSET];           /* the leans' high halves */
 /* where a number goes: its channel and its CC */
 static int cc_of(int s)
 {
-    static const uint8_t ONE[S_ON] = {CC_PATCH, CC_WAVE, CC_CHORD, CC_ROOT, CC_VOLUME};
+    static const uint8_t ONE[S_ON] = {CC_PATCH, CC_KEPT, CC_WAVE, CC_CHORD, CC_ROOT, CC_VOLUME};
     if (s < S_ON)
         return ONE[s];
     if (s < S_VWAVE)
@@ -79,7 +80,8 @@ static bool middle(int s) { return (s >= W_OWN && s < W_DEEP) || s == W_GATE; }
 static int value_of(int s)
 {
     switch (s) {
-    case S_PATCH: return west_patch_now();
+    case S_PATCH: return io->patch(-1);
+    case S_KEPT: return io->keep(0, LINK_MASK);
     case S_WAVE: return west_wave_now();
     case S_CHORD: return west_chord_now();
     case S_ROOT: return west_root_now();
@@ -133,10 +135,9 @@ static void control(int ch, int cc, int val)
     if (s == NS)
         return;
     if (s == S_PATCH) {
-        if (val < WEST_NPATCH) {
-            west_patch(val);
-            io->moved(-1);
-        }
+        io->patch(val);                  /* (one that isn't there: not taken) */
+    } else if (s == S_KEPT) {
+        return;
     } else if (s == S_WAVE) {
         west_wave(val);                  /* (out of range: not taken) */
     } else if (s == S_CHORD) {
@@ -224,6 +225,14 @@ static void sysex(uint8_t b)
         } else if (sx[3] == 0x04u) {     /* WHERE: show yourself */
             io->show();
         }
+    }
+    if (sx_n == 6 && sx[1] == 0x7Du && sx[2] == 0x51u) {
+        if (sx[3] == 0x05u && sx[4] < 4u)
+            io->keep(sx[4], LINK_KEEP);
+        else if (sx[3] == 0x06u && sx[4] < 4u)
+            io->keep(sx[4], LINK_FORGET);
+        else if (sx[3] == 0x06u && sx[4] == 0x7Fu)
+            io->keep(0, LINK_RESET);
     }
     sx_n = -1;
 }

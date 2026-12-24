@@ -43,7 +43,9 @@ waveform. The filter models the behaviour (four poles, soft overload, self-oscil
 | VOL + / - | volume |
 | FUNCTION + TRACK 1-4 | chord: FIFTHS, MINOR, HARMONIC (2:3:5:7), SUS |
 | FUNCTION + PLAY | waveform: sine, triangle, square, saw |
-| FUNCTION + >> / << | patch: SINE, FOLD, HOLLOW, REED, GLASS, BRASS, TIDAL, GROWL |
+| FUNCTION + >> / << | patch: SINE, FOLD, HOLLOW, REED, GLASS, BRASS, TIDAL, GROWL, then the sounds you have kept |
+| FUNCTION + TRACK n, hold 1.5 s | **keep this sound** in the SP-1's slot n (over what was there) |
+| FUNCTION + PLAY, hold 4 s | **reset**: empties all four slots, back to the first patch |
 | FUNCTION + VOL + / - | root, a semitone (D1 to D4; starts on D2) |
 | FUNCTION, hold | on (1.5 s), off (2.5 s) |
 | TRACK 1 + 4, hold 3 s | bootloader |
@@ -55,8 +57,18 @@ voice bend the next one's phase. DRIVE pushes the filter into its overload.
 A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
 voice back in the middle.
 
-After a page or patch change a light blinks until its fader reaches the stored value, so nothing jumps. Nothing is
-saved at power off.
+After a page or patch change a light blinks until its fader reaches the stored value, so nothing jumps.
+
+## Sounds of your own
+
+An SP-1 keeps four sounds through power off: every fader on every page, each voice's own settings and note, the chord,
+root and waveform. Not the volume. **Slot 1 is what it starts with**; empty, it starts on SINE. They come after the
+eight patches on FUNCTION + >> (their light blinks). Nothing is kept until you say so.
+
+The Brick app programs the same slots over USB, so you can make sounds there and take the SP-1 away on its own.
+
+They sit in the SP-1's own flash, above the firmware and below the page the bootloader uses for itself, which is never
+touched. Updating the firmware may empty them; the Brick's library is the copy to rely on.
 
 ## With a feedback mixer
 

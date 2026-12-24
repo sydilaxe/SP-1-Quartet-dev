@@ -861,6 +861,51 @@ void west_patch(int i)
 int west_patch_now(void) { return st.patch; }
 const char *west_patch_name(int i) { return i >= 0 && i < WEST_NPATCH ? PATCH[i].name : "?"; }
 
+/* a sound: which layout, how many settings, each of them in 32768ths (low byte first), then the small numbers */
+#define SOUND 1
+_Static_assert(W_NSET == 83 && WEST_SOUND == 2 + 2 * W_NSET + 12, "a new layout: a new SOUND");
+uint32_t west_keep(uint8_t *b)
+{
+    int i;
+    *b++ = SOUND;
+    *b++ = W_NSET;
+    for (i = 0; i < W_NSET; i++) {
+        uint32_t x = (uint32_t)(st.set[i] * 32768.0f + 0.5f);
+        *b++ = (uint8_t)x;
+        *b++ = (uint8_t)(x >> 8);
+    }
+    *b++ = (uint8_t)st.chord;
+    *b++ = (uint8_t)st.root;
+    *b++ = (uint8_t)st.wave;
+    *b++ = st.on ? st.on : st.kept;
+    for (i = 0; i < NV; i++)
+        *b++ = (uint8_t)(st.own_wave[i] + 1);
+    for (i = 0; i < NV; i++)
+        *b++ = (uint8_t)(st.note[i] + 1);
+    return WEST_SOUND;
+}
+int west_bring(const uint8_t *b, uint32_t n)
+{
+    const uint8_t *t = b + 2 + 2 * W_NSET;
+    int i;
+    if (n != WEST_SOUND || b[0] != SOUND || b[1] != W_NSET || t[0] >= WEST_NCHORD || t[1] < WEST_ROOT_LO || t[1] > WEST_ROOT_HI ||
+        t[2] >= WEST_NWAVE)
+        return 0;
+    for (i = 0; i < W_NSET; i++)
+        west_set(i, (float)(b[2 + 2 * i] | b[3 + 2 * i] << 8) * (1.0f / 32768.0f));
+    st.chord = t[0];
+    st.root = t[1];
+    st.wave = t[2];
+    st.kept = t[3] & 0x0F ? t[3] & 0x0F : 0x0F;
+    for (i = 0; i < NV; i++) {
+        st.own_wave[i] = t[4 + i] <= WEST_NWAVE ? t[4 + i] - 1 : -1;
+        st.note[i] = t[8 + i] > WEST_NOTE_LO && t[8 + i] <= WEST_NOTE_HI + 1 ? t[8 + i] - 1 : -1;
+    }
+    waves();
+    notes();
+    return 1;
+}
+
 float west_voice_level(int v) { return v >= 0 && v < NV ? v_gate[v] : 0.0f; }
 float west_ping_level(void) { return v_ping; }
 float west_peak(void) { return v_peak; }

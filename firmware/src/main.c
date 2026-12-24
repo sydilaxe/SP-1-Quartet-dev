@@ -25,6 +25,9 @@
  *   FUNCTION held, and:  FWD / RWD the next / previous of 8 patches; VOL + / VOL - the root a semitone (D1 .. D4);
  *                        TRACK 1-4 the chord: FIFTHS, MINOR, HARMONIC, SUS; PLAY the waveform: sine, triangle, square,
  *                        saw
+ *   FUNCTION and TRACK n, held 1.5 s: this sound kept in the SP-1's slot n. The four slots come after the 8 patches on
+ *                        FWD / RWD, and slot 1 is what it starts with
+ *   FUNCTION and PLAY, held 4 s: every slot emptied, back to the first patch
  *   FUNCTION, hold       power on (1.5 s) / power off (2.5 s, used alone)
  *   USB MIDI             an app can move and read all of it, and keys play it (docs/link.md)
  *   TRACK 1 + 4, hold 3 s: reset into the bootloader for flashing
@@ -33,7 +36,7 @@
  *   track lights         how open each voice's gate is. For 1.5 s after a page or patch change, and while a TRACK
  *                        button is held: the four settings, blinking until their faders pick them up
  *   status lights        for a moment after a change: the page (1 to 4 lit), the volume (a bar), the root (a bar), or
- *                        the patch (1-4 one light, 5-8 one light dark), the chord or the waveform (one light;
+ *                        the patch (1-4 one light, 5-8 one light dark, a kept sound one blinking), the chord or the waveform (one light;
  *                        all four: a voice back on the unit's waveform);
  *                        otherwise the output's level, the pings flashing over it
  *
@@ -57,6 +60,9 @@
 #include <soc.h>
 #include <string.h>
 
+#include <zephyr/storage/flash_map.h>
+
+#include "keep.h"
 #include "link.h"
 #include "usb_midi1.h"
 #include "west.h"
@@ -854,9 +860,58 @@ static void link_moved(int s)
 	for (int k = 0; k < 4; k++)
 		if (s == west_fader(ui.layer, k)) { ui.caught[k] = false; ui.side[k] = 0; }
 }
+/* the sounds kept in the SP-1 (keep.h), in the flash above the image and below the bootloader's own page */
+_Static_assert(FIXED_PARTITION_OFFSET(storage_partition) == 0xF7000 && FIXED_PARTITION_SIZE(storage_partition) == KEEP_SIZE &&
+	       FIXED_PARTITION_OFFSET(storage_partition) + KEEP_SIZE <= 0xFF000, "never the bootloader's page");
+static const struct flash_area *g_fa;
+static bool fl_read(uint32_t at, void *to, size_t n) { return g_fa && flash_area_read(g_fa, (off_t)at, to, n) == 0; }
+static bool fl_write(uint32_t at, const void *from, size_t n) { return g_fa && flash_area_write(g_fa, (off_t)at, from, n) == 0; }
+static bool fl_erase(uint32_t at) { return g_fa && flash_area_erase(g_fa, (off_t)at, KEEP_PAGE) == 0; }
+static const struct keep_flash keep_fl = { fl_read, fl_write, fl_erase };
+static uint8_t g_sound[KEEP_MAX];
+static int g_patch;                      /* 0..7 the patches, 8..11 the kept sounds */
+
+static int patch_play(int i)
+{
+	if (i >= 0 && i < WEST_NPATCH) {
+		west_patch(i);
+	} else if (i >= WEST_NPATCH && i < WEST_NPATCH + KEEP_SLOTS) {
+		size_t n = keep_load(i - WEST_NPATCH, g_sound);
+		if (n == 0 || !west_bring(g_sound, (uint32_t)n)) return g_patch;
+	} else {
+		return g_patch;
+	}
+	g_patch = i;
+	pickup_all();
+	return g_patch;
+}
+static void patch_step(int d)
+{
+	for (int k = 0, i = g_patch; k < WEST_NPATCH + KEEP_SLOTS; k++) {
+		i = (i + d + WEST_NPATCH + KEEP_SLOTS) % (WEST_NPATCH + KEEP_SLOTS);
+		if (i < WEST_NPATCH || (keep_mask() >> (i - WEST_NPATCH) & 1u)) { (void)patch_play(i); return; }
+	}
+}
+static int sound_keep(int slot, int what)
+{
+	if (what == LINK_KEEP) {
+		bool ok = keep_save(slot, g_sound, west_keep(g_sound));
+		if (ok) g_patch = WEST_NPATCH + slot;
+		return ok;
+	}
+	if (what == LINK_FORGET) return keep_forget(slot);
+	if (what == LINK_RESET) {
+		for (int i = 0; i < KEEP_SLOTS; i++) (void)keep_forget(i);
+		west_chord(0);
+		west_root(38 - west_root_now());
+		(void)patch_play(0);
+	}
+	return (int)keep_mask();
+}
+
 static int64_t g_show_until;   /* the app asked which SP-1 this is: every light, on and off */
 static void link_show(void) { g_show_until = k_uptime_get() + 1500; }
-static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved, .show = link_show };
+static const struct link_io link_io = { .send = usb_midi1_send, .volume = link_volume, .moved = link_moved, .patch = patch_play, .keep = sound_keep, .show = link_show };
 
 int main(void)
 {
@@ -899,6 +954,9 @@ int main(void)
 		tas2505_configure();
 		hp_codec_init();
 	}
+	if (flash_area_open(FIXED_PARTITION_ID(storage_partition), &g_fa) != 0) g_fa = NULL;
+	keep_init(&keep_fl);
+	(void)patch_play(WEST_NPATCH);       /* it starts as slot 1 has it, if there is one */
 	link_init(&link_io, g_unit);
 	usb_start();
 	feed_wdt();
@@ -911,7 +969,7 @@ int main(void)
 	/* the settings start where the preset has them: nothing moves until a fader reaches its setting */
 	pickup_all();
 
-	int64_t pwr_t = -1, dfu_t = -1, hp_next = 0, stat_next = 0;
+	int64_t pwr_t = -1, dfu_t = -1, fn_t = -1, hp_next = 0, stat_next = 0;
 	int64_t vol_show = 0, page_show = 0, patch_show = 0, root_show = 0, one_show = 0, values_show = 0;
 	int one = 0;             /* the single light of one_show: a chord or a waveform */
 	bool own_used = false;   /* this TRACK hold was for its voice's settings: letting go is not a tap */
@@ -997,6 +1055,22 @@ int main(void)
 				if (++odd_n >= 2) chord = true;
 			}
 
+			/* FUNCTION and TRACK n held 1.5 s: this sound kept in slot n; FUNCTION and PLAY held 4 s: the reset */
+			if (fn && (trk_cand >= 0 || play_armed) && !chord) {
+				fn_used = true;          /* (a hold with another button is not the power-off) */
+				if (fn_t < 0) fn_t = now;
+				if (trk_cand >= 0 && now - fn_t >= 1500) {
+					if (sound_keep(trk_cand, LINK_KEEP)) patch_show = k_uptime_get() + 2000;
+					chord = true;        /* (letting go is nothing more) */
+				} else if (play_armed && now - fn_t >= 4000) {
+					(void)sound_keep(0, LINK_RESET);
+					link_show();
+					chord = true;
+				}
+			} else {
+				fn_t = -1;
+			}
+
 			/* one TRACK button held on its own: the faders are its voice's */
 			if (trk_cand >= 0 && trk_n >= OWN_SCANS && !chord && !fn && st == trk_cand) own_used = true;
 			{
@@ -1015,10 +1089,9 @@ int main(void)
 					root_show = now + 1000;
 					fn_used = true;
 				} else if (fn && (vol == VOL_FWD || vol == VOL_RWD)) {
-					west_patch(west_patch_now() + (vol == VOL_FWD ? 1 : -1));
+					patch_step(vol == VOL_FWD ? 1 : -1);
 					patch_show = now + 1000;
 					values_show = now + 1500;
-					pickup_all();
 					fn_used = true;
 				} else if (ui.layer != ui.page && (vol == VOL_FWD || vol == VOL_RWD)) {
 					ui.timbre = vol == VOL_FWD;      /* (the layer, and its pick-up, next scan) */
@@ -1118,9 +1191,9 @@ int main(void)
 				f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
 				led_set(g_sta_duty, i, (int)(f * f * LED_DIM));
 			}
-		} else if (now < patch_show) {   /* 1-4: one light; 5-8: all but one */
-			int k = west_patch_now();
-			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (i == k % 4) == (k < 4) ? LED_DIM : 0);
+		} else if (now < patch_show) {   /* 1-4: one light; 5-8: all but one; kept: one, blinking */
+			int k = g_patch;
+			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (i == k % 4) == (k < 4 || k >= 8) && (k < 8 || (now / 125) & 1) ? LED_DIM : 0);
 		} else if (now < one_show) {
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i == one || one < 0 ? LED_DIM : 0);
 		} else {

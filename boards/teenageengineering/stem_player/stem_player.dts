@@ -190,12 +190,20 @@ zephyr_udc0: &usbd {
 
 		slot0_partition: partition@20000 {
 			label = "image-0";
-			reg = <0x00020000 0x000df000>;
+			reg = <0x00020000 0x000d7000>;
 		};
 
-		storage_partition: partition@ff000 {
+		/* Quartet's kept sounds: the slot's last 32 KB, out of the image's reach. NEVER 0xFF000 and up: that page is
+		 * the bootloader's own (feldd and sp1-remote found it written; losing it could lose the bootloader, the
+		 * only way back on an SP-1). */
+		storage_partition: partition@f7000 {
 			label = "storage";
+			reg = <0x000f7000 0x00008000>;
+		};
+		bootloader_settings: partition@ff000 {
+			label = "bootloader-settings";
 			reg = <0x000ff000 0x00001000>;
+			read-only;
 		};
 	};
 };

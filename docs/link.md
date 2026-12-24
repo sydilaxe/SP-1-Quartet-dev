@@ -20,7 +20,8 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
 | 85 | waveform | 0 sine, 1 triangle, 2 square, 3 saw |
 | 86 | chord | 0 FIFTHS, 1 MINOR, 2 HARMONIC, 3 SUS |
-| 87 | patch | 0-7 (changes pages 1 and 2, the waveform, the ratios and each voice's timbre) |
+| 87 | patch | 0-7 (changes pages 1, 2 and 4, the waveform, the ratios and each voice's timbre); 8-11 the sounds kept in the SP-1 (every setting; an empty one is refused) |
+| 88 | which kept slots have a sound | from the unit only: bit 0 slot 1 .. bit 3 slot 4 |
 | 89 | root | MIDI note, 26 (D1) to 62 (D4) |
 | 102-105 | voice 1: LEVEL, RATIO, OCTAVE, PAN | 0-127 |
 | 106-117 | voices 2, 3, 4, the same | 0-127 |
@@ -65,6 +66,8 @@ SysEx, `F0 7D 51 <what> ... F7` (7D: the non-commercial maker's number).
 | HELLO, app to unit | `F0 7D 51 01 F7` | the unit answers I AM, then every setting |
 | I AM, unit to app | `F0 7D 51 02 <version> <5 bytes> F7` | the unit's 32-bit number in sevens, top first |
 | WHERE, app to unit | `F0 7D 51 04 F7` | every light flashes for a second and a half: which one is this |
+| KEEP, app to unit | `F0 7D 51 05 <slot 0-3> F7` | the sound as it is now goes in that slot, through power off; CC 88 and 87 follow |
+| FORGET, app to unit | `F0 7D 51 06 <slot 0-3, or 7F> F7` | that slot emptied; 7F: all of them, and the first patch |
 | HERE, app to unit | `F0 7D 51 03 F7` | once a second; the meters stop 4 s after the last |
 
 The number is from the chip's factory ID and never changes, so an app can keep a name or a place for each unit
