@@ -56,7 +56,7 @@ int main(void)
     turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
     for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
-    check(n == 49 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    check(n == 50 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -105,6 +105,8 @@ int main(void)
       link_packet(on2); b = west_note_now(2) == 64 && west_voice_on(2); turns(3, &t); b &= vcc[2][90] == 64 && cc[82] == 127 && (k == 2 || vcc[k][90] == 60); link_packet(off2); b &= !west_voice_on(2);
       check(a, "a key: a voice swells in, again lets it go"); check(b, "a key on a voice's channel: held, and the app told"); }
     ch(12, 90, 52); ch(12, 90, 0); check(west_note_now(1) == -1, "a voice's note, and back to the chord");
+    c(84, 5); ch(13, 84, 7); clear(); turns(20, &t); check(west_filter_now() == 5 && west_voice_filter_now(2) == 6 && west_voice_filter_now(0) == -1 && cc[84] == -1, "the filter's kind: a unit's, a voice's");
+    c(84, 8); turns(20, &t); check(west_filter_now() == 5 && cc[84] == 5, "no such kind: put right"); c(84, 0); ch(13, 84, 0); check(west_voice_filter_now(2) == -1, "a voice back on the unit's");
     hello(4); check(shown == 1, "which one is this: the lights");
     c(22, 33); ch(12, 13, 99); ch(12, 90, 55); slot_msg(5, 2); clear(); turns(20, &t);
     check(kept == 4 && cc[88] == 4 && cc[87] == 10, "a sound kept in slot 3, and the app told");

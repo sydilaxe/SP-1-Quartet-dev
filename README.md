@@ -39,6 +39,7 @@ resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter
 | TRACK 1-4, hold | the faders are that voice's |
 | TRACK n held + >> / << | its timbre on the faders / back to its level, ratio, octave and pan |
 | TRACK n held + VOL + / - | its own waveform: the unit's (all four lights), sine, triangle, square, saw |
+| PLAY held + >> / << | the **filter's kind**: LOW, SOFT LOW, BAND, WIDE BAND, SOFT HIGH, HIGH, NOTCH, PHASE |
 | PLAY | everything off, or back on |
 | >> / << | next / previous page |
 | VOL + / - | volume |
@@ -55,6 +56,10 @@ resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter
 saw, and round). FEEDBACK bends the FM's modulator with itself, brighter and then rough; it needs some FM. CROSS has each
 voice bend the next one's phase. DRIVE pushes the filter into its overload.
 
+The **filter's kind** is one chip's filter tapped in different places, as the Oberheim Xpander does it. The status lights
+show it as they show a patch. BAND, NOTCH and PHASE like CUTOFF moving (SLOPES moves it); SOFT HIGH and HIGH take the
+body away, so bring CUTOFF down. A patch leaves the kind as it is. Through the Brick app each voice can have its own.
+
 A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
 voice back in the middle.
 
@@ -63,7 +68,7 @@ After a page or patch change a light blinks until its fader reaches the stored v
 ## Sounds of your own
 
 An SP-1 keeps four sounds through power off: every fader on every page, each voice's own settings and note, the chord,
-root and waveform. Not the volume. **Slot 1 is what it starts with**; empty, it starts on SINE. They come after the
+root, waveform and filter. Not the volume. **Slot 1 is what it starts with**; empty, it starts on SINE. They come after the
 eight patches on FUNCTION + >> (their light blinks). Nothing is kept until you say so.
 
 The Brick app programs the same slots over USB, so you can make sounds there and take the SP-1 away on its own.

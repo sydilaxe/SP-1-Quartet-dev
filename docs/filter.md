@@ -18,6 +18,26 @@ The figures agree with each other under this model. 75 mV at a gain of 35 is 2.6
 resonance gain of 0 to 190 over 5 V, less the divider, puts oscillation at 2.4 V, and the sheet says 2.2 to 3.4 V. Full
 resonance alone would settle at 5.6 V peak to peak, and the sheet's output with resonance is 4.4 to 5.6 V.
 
+## Its kinds
+
+The chip brings out all four capacitors. The Oberheim Xpander adds them up, and swaps the first, for 15 kinds of filter; these
+eight are sums of the way in (x) and the poles (1 to 4). The resonance is the same in all of them. The idea came by way of
+MAME's Xpander (BSD-3-Clause); no code from it is used.
+
+| | sum | |
+|---|---|---|
+| LOW | 4 | 24 dB an octave, the chip's own output |
+| SOFT LOW | 2 | 12 |
+| BAND | 4 (2 - 2·3 + 4) | 12 each side |
+| WIDE BAND | 2 (1 - 2) | 6 each side |
+| SOFT HIGH | x - 2·1 + 2 | 12 |
+| HIGH | x - 4·1 + 6·2 - 4·3 + 4 | 24 |
+| NOTCH | x - 2·1 + 2·2 | |
+| PHASE | x - 4·1 + 12·2 - 16·3 + 8·4 | half dry, half four all-pass stages: two notches |
+
+What goes in grows with resonance to keep the bass level, so the kinds that let highs by are turned down as it rises. That
+is by ear and not the chip's. A change of kind takes 40 ms, so it doesn't click.
+
 ## Not from the datasheet
 
 - **The poles are linear.** The sheet doesn't say how its transconductors bend, or how much of the sound that is.

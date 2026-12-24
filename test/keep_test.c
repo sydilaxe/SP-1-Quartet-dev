@@ -52,6 +52,10 @@ int main(void)
     for (ok = 1, i = 0; i < W_NSET; i++) ok &= west_get(i) - set[i] < 2e-5f && set[i] - west_get(i) < 2e-5f;
     check(ok && west_chord_now() == 2 && west_root_now() == 41 && west_wave_now() == 1 && west_voice_wave_now(2) == 3 && west_note_now(1) == 60, "the same sound");
     west_keep(b); b[0] ^= 1; check(!west_bring(b, n), "not one of ours: refused");
+    west_filter(5); west_voice_filter(1, 6); west_keep(b); west_filter(0); west_voice_filter(1, -1);
+    check(west_bring(b, n) && west_filter_now() == 5 && west_voice_filter_now(1) == 6, "the filters' kinds with it");
+    b[n - 5] = 9; check(!west_bring(b, n), "a kind there isn't: refused");
+    west_keep(b); b[0] = 1; check(west_bring(b, n - 5) && west_filter_now() == 0 && west_voice_filter_now(1) == -1 && west_wave_now() == 1, "one kept before there were kinds: LOW");
     /* the power going at every point of a save: the old sound or the new one, never neither */
     memcpy(b, a, n); b[2] ^= 0x55; memcpy(was, mem, sizeof mem);
     for (ok = 1, i = 0; i < 4400; i += 1) {

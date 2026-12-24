@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Quartet's engine on the host: checks, and WAVs in OUTDIR, among them four units through a feedback mixer. */
+#include <complex.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -351,6 +352,27 @@ int main(int argc, char **argv)
             long k; int z = 0; for (k = BN - FS; k < BN; k++) z += BL[k - 1] < 0 && BL[k] >= 0;
             snprintf(d, sizeof d, "(%d Hz)", z); check(z >= 219 && z <= 222, "keys: just, from the root", d);
         }
+    }
+    {                                    /* the filter's kinds: a sine through each, against the sums' own arithmetic */
+        double worst = 0, flat = 0, step = 0;
+        for (int kind = 0; kind < WEST_NFILTER; kind++)
+            for (int c = 0; c < 5; c++) {
+                static const float C[5] = {0.02f, 0.10f, 0.155f, 0.21f, 0.4f};
+                double e = 0, w = 73.4162 / (40.0 * pow(2, 8.8 * C[c]) * sqrt(73.4162 / 110)), h, got;
+                double _Complex p = 1 / (1 + w * I), t[5] = {1, p, p * p, p * p * p, p * p * p * p}, sum = 0;
+                static const double T[8][5] = {{0, 0, 0, 0, 1}, {0, 0, 1, 0, 0}, {0, 0, 4, -8, 4}, {0, 2, -2, 0, 0}, {1, -2, 1, 0, 0}, {1, -4, 6, -4, 1}, {1, -2, 2, 0, 0}, {1, -4, 12, -16, 8}};
+                fresh(); west_patch(0); west_set(W_CUTOFF, C[c]); west_set(W_SLOPES, 0); west_set(W_DRIFT, 0); west_set(W_EBB, 0);
+                west_set(W_GATE, 0); west_filter(kind); west_note(0, 38); west_track(0); run(9);
+                for (long k = BN - 2 * FS; k < BN; k++) e += (double)BL[k] * BL[k];
+                if (flat == 0) { double s = 0; west_filter(0); west_set(W_CUTOFF, 1); run(2); for (long k = BN - FS; k < BN; k++) s += (double)BL[k] * BL[k]; flat = 2 * s; }
+                for (i = 0; i < 5; i++) sum += T[kind][i] * t[i];
+                h = cabs(sum); got = sqrt(e / flat);
+                if (fabs(got - h) > worst) worst = fabs(got - h);
+            }
+        snprintf(d, sizeof d, "(within %.3f)", worst); check(worst < 0.03, "the filter's kinds: as their sums say", d);
+        fresh(); west_patch(0); west_set(W_CUTOFF, 0.3f); west_set(W_RESONANCE, 0.6f); west_set(W_SLOPES, 0); west_track(0); run(4);
+        for (i = 0; i < 40; i++) { west_filter((i * 5 + 1) % 8); run(0.07f); for (long k = BN - FS / 20; k < BN; k++) if (fabs(BL[k] - BL[k - 1]) > step) step = fabs(BL[k] - BL[k - 1]); }
+        snprintf(d, sizeof d, "(largest step %.4f)", step); check(step < 0.02, "the filter's kinds: changed without a click", d);
     }
     {                                    /* the CEM3372's own: the passband as loud however high the resonance */
         double a[2] = {0, 0};

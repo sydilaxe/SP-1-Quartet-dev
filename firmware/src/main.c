@@ -25,6 +25,7 @@
  *   FUNCTION held, and:  FWD / RWD the next / previous of 8 patches; VOL + / VOL - the root a semitone (D1 .. D4);
  *                        TRACK 1-4 the chord: FIFTHS, MINOR, HARMONIC, SUS; PLAY the waveform: sine, triangle, square,
  *                        saw
+ *   PLAY held, and FWD / RWD  the filter's kind: LOW, SOFT LOW, BAND, WIDE BAND, SOFT HIGH, HIGH, NOTCH, PHASE
  *   FUNCTION and TRACK n, held 1.5 s: this sound kept in the SP-1's slot n. The four slots come after the 8 patches on
  *                        FWD / RWD, and slot 1 is what it starts with
  *   FUNCTION and PLAY, held 4 s: every slot emptied, back to the first patch
@@ -36,7 +37,8 @@
  *   track lights         how open each voice's gate is. For 1.5 s after a page or patch change, and while a TRACK
  *                        button is held: the four settings, blinking until their faders pick them up
  *   status lights        for a moment after a change: the page (1 to 4 lit), the volume (a bar), the root (a bar), or
- *                        the patch (1-4 one light, 5-8 one light dark, a kept sound one blinking), the chord or the waveform (one light;
+ *                        the patch (1-4 one light, 5-8 one light dark, a kept sound one blinking), the filter's
+ *                        kind (as the patches), the chord or the waveform (one light;
  *                        all four: a voice back on the unit's waveform);
  *                        otherwise the output's level, the pings flashing over it
  *
@@ -970,7 +972,7 @@ int main(void)
 	pickup_all();
 
 	int64_t pwr_t = -1, dfu_t = -1, fn_t = -1, hp_next = 0, stat_next = 0;
-	int64_t vol_show = 0, page_show = 0, patch_show = 0, root_show = 0, one_show = 0, values_show = 0;
+	int64_t vol_show = 0, page_show = 0, patch_show = 0, root_show = 0, one_show = 0, values_show = 0, kind_show = 0;
 	int one = 0;             /* the single light of one_show: a chord or a waveform */
 	bool own_used = false;   /* this TRACK hold was for its voice's settings: letting go is not a tap */
 	int last_vol = VOL_NONE, hp_votes = 0, play_n = 0, trk_cand = -1, trk_n = 0, odd_n = 0;
@@ -1093,6 +1095,10 @@ int main(void)
 					patch_show = now + 1000;
 					values_show = now + 1500;
 					fn_used = true;
+				} else if (play_armed && (vol == VOL_FWD || vol == VOL_RWD)) {
+					west_filter((west_filter_now() + (vol == VOL_FWD ? 1 : WEST_NFILTER - 1)) % WEST_NFILTER);
+					kind_show = now + 1000;
+					chord = true;                    /* (letting PLAY go is nothing more) */
 				} else if (ui.layer != ui.page && (vol == VOL_FWD || vol == VOL_RWD)) {
 					ui.timbre = vol == VOL_FWD;      /* (the layer, and its pick-up, next scan) */
 				} else if (ui.layer != ui.page && (vol == VOL_UP || vol == VOL_DOWN)) {
@@ -1191,8 +1197,8 @@ int main(void)
 				f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
 				led_set(g_sta_duty, i, (int)(f * f * LED_DIM));
 			}
-		} else if (now < patch_show) {   /* 1-4: one light; 5-8: all but one; kept: one, blinking */
-			int k = g_patch;
+		} else if (now < patch_show || now < kind_show) {   /* 1-4: one light; 5-8: all but one; kept: one, blinking */
+			int k = now < kind_show ? west_filter_now() : g_patch;
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (i == k % 4) == (k < 4 || k >= 8) && (k < 8 || (now / 125) & 1) ? LED_DIM : 0);
 		} else if (now < one_show) {
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i == one || one < 0 ? LED_DIM : 0);

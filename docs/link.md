@@ -18,6 +18,7 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 24-27 | SLOPES, PACE, DRIFT, SYMMETRY | 0-127 |
 | 28-31 | EBB, PINGS, LOW CUT, HIGH CUT | 0-127 |
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
+| 84 | the filter's kind | 0 LOW, 1 SOFT LOW, 2 BAND, 3 WIDE BAND, 4 SOFT HIGH, 5 HIGH, 6 NOTCH, 7 PHASE. A patch leaves it. A unit that never sends it has firmware from before there were any |
 | 85 | waveform | 0 sine, 1 triangle, 2 square, 3 saw |
 | 86 | chord | 0 FIFTHS, 1 MINOR, 2 HARMONIC, 3 SUS |
 | 87 | patch | 0-7 (changes pages 1, 2 and 4, the waveform, the ratios and each voice's timbre); 8-11 the sounds kept in the SP-1 (every setting; an empty one is refused) |
@@ -35,6 +36,7 @@ On channel 11 for voice 1, 12, 13 and 14 for the others, both ways, with the uni
 |---|---|---|
 | 12-18 | MORPH, FEEDBACK, CROSS, DRIVE, FINE, FOLDMOVE, GATE | the same way |
 | 20-23, 27 | FOLD, FM, CUTOFF, RESONANCE, SYMMETRY | how far from the unit's: 64 the same, 0 all the way down, 127 up |
+| 84 | the filter's kind | 0 the unit's, 1 LOW .. 8 PHASE |
 | 85 | waveform | 0 the unit's, 1 sine, 2 triangle, 3 square, 4 saw |
 | 90 | its own note | 0 the chord's, or 12 to 96: tuned in just intonation from the root |
 
