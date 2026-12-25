@@ -57,8 +57,9 @@ int main(void)
     b[n - 5] = 9; check(!west_bring(b, n), "a kind there isn't: refused");
     west_keep(b); west_set(W_ATTACK, 0.1f); west_set(W_KEYS, 1); west_keep(b); west_plain(); check(west_bring(b, n) && west_get(W_KEYS) == 1 && west_get(W_ATTACK) < 0.11f, "the envelope with it");
     { int k; for (k = 0; k < 17; k++) b[2 + 2 * 89 + k] = b[2 + 2 * W_NSET + k];
+      west_set(W_SELF, 0.5f);
       b[1] = 89; b[0] = 3; west_set(W_VOICES, 1); west_set(W_GLIDE, 1);
-      check(west_bring(b, 197) && west_get(W_KEYS) == 1 && west_voices_now() == VOICES_POLY && west_get(W_GLIDE) == 0, "one kept before MONO and GLIDE: neither");
+      check(west_bring(b, 197) && west_get(W_KEYS) == 1 && west_voices_now() == VOICES_POLY && west_get(W_GLIDE) == 0 && !west_going(), "one kept before MONO and GLIDE: neither");
       for (k = 0; k < 17; k++) b[2 + 2 * 83 + k] = b[2 + 2 * 89 + k];
       b[1] = 83; }
     b[0] = 2; b[2 + 2 * 83 + 12] = 3; check(west_bring(b, 185) && west_filter_now() == 3 && west_get(W_KEYS) == 0 && west_get(W_ATTACK) > 0.75f && west_get(W_ATTACK) < 0.76f, "one kept before the envelopes: a drone's swell");

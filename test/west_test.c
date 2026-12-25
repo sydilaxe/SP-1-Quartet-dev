@@ -299,7 +299,7 @@ int main(int argc, char **argv)
         for (ok = 1, i = 0; i <= 1000; i++) { float x = i / 1000.0f, y = west_detent(W_OWN, x), z = west_detent(W_OWN, x + 0.001f); ok &= z >= y - 1e-6f && y >= 0 && y <= 1; }
         ok &= west_detent(W_OWN, 0.52f) == 0.5f && west_detent(W_OWN, 1) == 1 && west_detent(W_FOLD, 0.52f) == 0.52f;
         for (i = 0; i < WEST_LAYERS * 4; i++) ok &= west_fader(i / 4, i % 4) < W_NSET;
-        ok &= west_fader(3, 0) == W_MORPH && west_fader(4, 3) == W_RELEASE && west_fader(5, 0) == W_VOICE && west_fader(8, 3) == W_OWN - 1 && west_fader(10, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
+        ok &= west_fader(3, 0) == W_MORPH && west_fader(4, 3) == W_RELEASE && west_fader(5, 0) == W_SELF && west_fader(5, 3) == W_SCALE && west_fader(6, 0) == W_VOICE && west_fader(9, 3) == W_OWN - 1 && west_fader(11, 2) == W_OWN + WEST_NOWN + T_CUTOFF;
         check(ok, "faders: every layer's, a rest in the middle of a voice's timbre", "");
     }
     {                                    /* the deep timbres: heard, steady, no click as they move */
@@ -400,6 +400,31 @@ int main(int argc, char **argv)
         for (i = 0; i < 80; i++) { int nn = 38 + i * 7 % 24; west_key(nn, 0.5f); west_bend(sinf(i)); run(0.06f); for (k = BN - FS / 20; k < BN; k++) lv = fmaxf(lv, fabsf(BL[k] - BL[k - 1])); if (i % 3) west_key_up(nn); }
         snprintf(d, sizeof d, "(largest step %.4f)", lv); check(lv < 0.09f, "UNISON played fast, bent: no clicks", d);
         fresh(); west_patch(0); west_set(W_KEYS, 0); }
+    {                                    /* by itself */
+        #define TURNS(sec) for (long q_ = 0, e_ = (long)((sec) * 187.5); q_ < e_; q_++) { static float l_[BLK], r_[BLK]; int on_ = ONS, v_; float a_ = 0; uint8_t was_[4]; \
+            for (v_ = 0; v_ < 4; v_++) was_[v_] = (uint8_t)(west_voice_on(v_) ? west_note_now(v_) : 0); \
+            west_tick(ms += 5); west_render(l_, r_, BLK); (void)on_; \
+            for (v_ = 0; v_ < 4; v_++) if (west_voice_on(v_) && west_note_now(v_) != was_[v_]) { cnt++; lo = west_note_now(v_) < lo ? west_note_now(v_) : lo; hi = west_note_now(v_) > hi ? west_note_now(v_) : hi; heard |= 1u << (west_note_now(v_) - west_root_now() + 120) % 12; line = line * 31 + (uint32_t)west_note_now(v_); } \
+            for (v_ = 0; v_ < BLK; v_++) a_ = fmaxf(a_, fmaxf(fabsf(l_[v_]), fabsf(r_[v_]))); if (a_ > top) top = a_; if (!(a_ < 2)) cnt = -100000; if (a_ > 0.001f) loud++; else quiet++; }
+        #define ZERO() (cnt = 0, lo = 200, hi = 0, heard = 0, line = 0, top = 0, loud = quiet = 0)
+        int cnt, lo, hi, loud, quiet, slow_n; uint32_t heard, line, ms = 5000, first; float top;
+        fresh(); west_patch(0); ZERO(); TURNS(5); check(cnt == 0 && loud == 0 && !west_going(), "SELF down: nothing by itself", "");
+        west_set(W_SCALE, 2.5f / 8); west_set(W_SELF, 0.75f); west_set(W_ATTACK, 0.4f); west_set(W_RELEASE, 0.5f); ZERO(); TURNS(120); first = line;
+        snprintf(d, sizeof d, "(%d notes in 2 min, %d to %d, peak %.2f)", cnt, lo, hi, top);
+        check(cnt > 60 && cnt < 140 && lo >= 38 && hi <= 38 + 24 && (heard & ~0x4A9u) == 0 && heard == 0x4A9u && top < 0.95f, "SELF: in the scale and the range", d);
+        west_play(); ZERO(); TURNS(20); check(cnt == 0 && !west_going() && ONS == 0, "PLAY stops it", ""); west_play(); ZERO(); TURNS(5); check(cnt > 0 && west_going(), "PLAY: on again", "");
+        west_set(W_SELF, 0.2f); ZERO(); TURNS(300); slow_n = cnt; snprintf(d, sizeof d, "(%d in 5 min)", cnt); check(slow_n > 8 && slow_n < 35, "SELF low: seldom", d);
+        west_unit(777); west_init(); west_set(W_SCALE, 2.5f / 8); west_set(W_SELF, 0.75f); ZERO(); TURNS(120); check(line != first && cnt > 60, "another SP-1: another tune", "");
+        fresh(); west_patch(0); west_track(0); west_track(1); west_note(1, 45); west_set(W_SELF, 0.7f); TURNS(30); west_play(); west_play(); west_track(2); { int n2 = west_note_now(2); ok = 1; for (i = 0; i < 60; i++) { TURNS(1); ok &= west_voice_on(2) && west_note_now(2) == n2; } } check(ok, "a voice put on by hand is left alone", "");
+        west_set(W_VOICES, 1); west_play(); west_play(); if (west_voice_on(2)) west_track(2);
+        west_set(W_KEYS, 1); west_key(50, 1); ok = 1; for (i = 0; i < 20; i++) { TURNS(1); ok &= ALL(50); } west_key_up(50); ZERO(); TURNS(20); check(ok && cnt > 0, "UNISON: a key held has it, then it goes on", "");
+        west_set(W_SELF, 0); check(ONS == 0 && !west_going(), "SELF down again: a synth falls silent", "");
+        west_set(W_VOICES, 0); west_set(W_KEYS, 0); west_set(W_SELF, 0.9f); TURNS(10); west_set(W_SELF, 0); i = ONS; TURNS(5); check(i > 0 && ONS == i, "and a drone stays on what it had", "");
+        { static uint8_t b[WEST_SOUND]; west_set(W_SELF, 0.6f); west_keep(b); west_play(); if (west_going()) west_play(); fresh(); ok = west_bring(b, WEST_SOUND); TURNS(10); ok &= !west_going() && ONS == 0; west_play(); TURNS(30); check(ok && west_going() && ONS > 0, "kept: silent till PLAY, then by itself", ""); }
+        { static uint8_t b[WEST_SOUND], d2[WEST_SOUND]; uint32_t n2; fresh(); west_patch(0); n2 = west_keep(d2); west_set(W_KEYS, 1); west_keep(b); fresh(); west_patch(0); west_play(); west_set(W_SELF, 0.8f); TURNS(10);
+          ok = west_bring(d2, n2) && ONS > 0 && !west_going(); check(ok, "a drone brought over it: its notes stay", ""); west_set(W_SELF, 0.8f); TURNS(10); ok = west_bring(b, n2) && ONS == 0; check(ok, "a synth brought over it: silent", ""); }
+        for (i = 0; i < 8; i++) { fresh(); west_set(W_SCALE, (i + 0.5f) / 8); west_set(W_RANGE, i / 7.0f); west_set(W_SELF, 1); west_set(W_LENGTH, i / 7.0f); west_root(24); ZERO(); TURNS(20); if (cnt < 20 || hi > 96 || top > 0.97f) { snprintf(d, sizeof d, "(%d: %d, %d, %.2f)", i, cnt, hi, top); check(0, "every scale", d); } }
+        fresh(); west_patch(0); }
     {                                    /* the filter's kinds: a sine through each, against the sums' own arithmetic */
         double worst = 0, flat = 0, step = 0;
         for (int kind = 0; kind < WEST_NFILTER; kind++)

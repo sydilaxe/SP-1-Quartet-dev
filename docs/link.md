@@ -23,6 +23,10 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 5 | GLIDE: how slowly a sounding voice slides to a new note | 0 as quick as its ATTACK lets it, 127 a second and more |
 | 78 | VOICES | 0-42 POLY, 43-84 MONO, from 85 UNISON |
 | 94 | DETUNE: how far apart UNISON's four are | 0-127, to 35 cents each way |
+| 3 | SELF: how often it plays a note by itself | 0 never, 1 every 40 s or so, to 127, 0.4 s. Raised from 0 it begins |
+| 9, 118 | RANGE, LENGTH of those notes | 0-127: one octave to four up from the root; a seventh of the time between them to four times it, at 127 till the voice is wanted |
+| 119 | SCALE | in eighths: CHORD, PENTATONIC, MINOR PENTATONIC, MAJOR, MINOR, DORIAN, LYDIAN, HIRAJOSHI |
+| 79 | playing by itself now | 127 or 0. Sent to a unit with SELF up: PLAY's on and off |
 | 64 | sustain pedal (to the unit only) | from 64 down |
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
 | 84 | the filter's kind | 0 LOW, 1 SOFT LOW, 2 BAND, 3 WIDE BAND, 4 SOFT HIGH, 5 HIGH, 6 NOTCH, 7 PHASE. A patch leaves it. A unit that never sends it has firmware from before there were any |
@@ -60,8 +64,11 @@ a voice's FOLD, FM, CUTOFF and RESONANCE; the rest of its timbre is an app's.
   KEYS down: a key moves the sound, the same one again lets it go.
 - The pitch wheel, on channels 1 to 6: two semitones each way, every voice.
 - On channels 11 to 14, a voice each: it sounds while the note is held. Every note on strikes the envelope again.
-- Velocity counts on all of them. A voice put on by its button or CC 80-83 is at 127. A patch leaves CC 5, 70-78, 84 and 94 alone. A unit that never
-  sends CC 78 has firmware from before 0.2.0.
+- Velocity counts on all of them. A voice put on by its button or CC 80-83 is at 127. A patch leaves CC 5, 70-78, 84 and 94 alone, and SELF's. A unit that never
+  sends CC 78 has firmware from before 0.2.0, one that never sends CC 3 from before 0.3.0.
+
+A unit with SELF up plays its free voices. One put on by hand, by CC 80-83 or by a key is left alone until it is let go; those
+sounding when SELF is raised are its own. Their notes and voices are sent as they change.
 
 ## Leans, app to unit
 

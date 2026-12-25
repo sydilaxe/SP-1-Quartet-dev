@@ -29,6 +29,8 @@ for p in waveforms:
     print(f"waveform {p:2d}: {pct}%")
     if pct > worst[0]:
         worst = (pct, p, out)
+if worst[0] < 50:
+    sys.exit(f"only {worst[0]}%: the voices are not sounding, so this measures nothing")
 print(f"worst case: waveform {worst[1]}: {worst[0]}% of one core")
 if verbose:
     print(worst[2])

@@ -56,7 +56,7 @@ int main(void)
     turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
     for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
-    check(n == 59 && cc[5] == 0 && cc[78] == 0 && cc[94] == 44 && cc[73] == 96 && cc[70] == 127 && cc[77] == 0 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    check(n == 64 && cc[79] == 0 && cc[3] == 0 && cc[119] == 0 && cc[118] == 89 && cc[5] == 0 && cc[78] == 0 && cc[94] == 44 && cc[73] == 96 && cc[70] == 127 && cc[77] == 0 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);

@@ -1135,6 +1135,7 @@ int main(void)
 
 		/* the app: what changed here (what it asks: at the loop's end) */
 		if (atomic_cas(&g_link_again, 1, 0)) link_resend();
+		west_tick((uint32_t)now);            /* what it plays by itself */
 		link_run((uint32_t)now);
 
 		/* FUNCTION held alone: power off (a hold used with another button is a modifier, not a power-off) */
@@ -1189,7 +1190,7 @@ int main(void)
 
 		/* the status lights */
 		if (now < page_show) {
-			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (ui.page < 4 ? i <= ui.page : i > 0) ? LED_DIM : 0);
+			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, (ui.page < 4 ? i <= ui.page : i > ui.page - 4) ? LED_DIM : 0);
 		} else if (now < vol_show) {
 			int lv = (g_vol_db + 60) * 4 / 60;
 			for (int i = 0; i < 4; i++) led_set(g_sta_duty, i, i < lv ? LED_DIM : 0);

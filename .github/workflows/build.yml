@@ -1,27 +1,25 @@
-name: test
+name: build
+
 on:
   push:
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Publish a release with this tag (v0.1.0). Empty: only build and test"
+        description: "Publish a GitHub release with this tag (e.g. v0.3.0). Leave empty to just build."
         required: false
         default: ""
+
+# the release tag, when this run publishes one: a pushed v* tag, a release created on the website, or a manual run with
+# release_tag filled in
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+  RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: A release's tag is the source's version
-        run: |
-          v=$(cat VERSION)
-          [ -z "$RELEASE_TAG" ] || [ "$RELEASE_TAG" = "v$v" ] ||
-            { echo "::error::the tag is $RELEASE_TAG but VERSION says $v"; exit 1; }
-      - run: make test
   firmware:
+    name: SP-1 firmware (quartet.bin)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,16 +76,43 @@ jobs:
           python3 quartet/tools/bench_m4.py --filter=7 0 | tee bench.txt
           pct=$(sed -n 's/^worst case: .*: \([0-9]*\)% of one core.*/\1/p' bench.txt)
           test -n "$pct" && test "$pct" -le 88
-      - run: cd quartet && sha256sum quartet.bin > quartet.bin.sha256 && cat quartet.bin.sha256
+      - name: Its checksum
+        run: cd quartet && sha256sum quartet.bin > quartet.bin.sha256 && cat quartet.bin.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: quartet-firmware
           path: |
             quartet/quartet.bin
             quartet/quartet.bin.sha256
+
+  test:
+    name: Engine, link and flash tests (host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version is the release tag's
+        run: |
+          # a release's tag must be the source's version; between releases the source is never behind the newest tag
+          v=$(cat VERSION)
+          if [ -n "$RELEASE_TAG" ]; then
+            [ "$RELEASE_TAG" = "v$v" ] || { echo "::error::the release tag is $RELEASE_TAG but VERSION says $v"; exit 1; }
+          else
+            n=$(git ls-remote --tags --refs origin | sed -n 's|.*refs/tags/v\([0-9][0-9.]*\)$|\1|p' | sort -V | tail -n 1)
+            [ "$(printf '%s\n%s\n' "$n" "$v" | sort -V | tail -n 1)" = "$v" ] ||
+              { echo "::error::v$n is released but VERSION still says $v"; exit 1; }
+          fi
+      - name: Build and run the checks
+        run: make test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-sounds
+          path: build/test/
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-    needs: [test, firmware]
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || inputs.release_tag != ''
+    needs: [firmware, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,7 +121,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: quartet-firmware
-      - env:
+      - name: Create the GitHub release, or add the files to it
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c quartet.bin.sha256

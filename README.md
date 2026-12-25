@@ -31,6 +31,7 @@ resonance rises. It is not a transistor-level copy: [docs/filter.md](docs/filter
 | **Page 3 · LOOP** | EBB | PINGS | LOW CUT | HIGH CUT |
 | **Page 4 · DEEP** | MORPH | FEEDBACK | CROSS | DRIVE |
 | **Page 5 · PLAY** | ATTACK | DECAY | SUSTAIN | RELEASE |
+| **Page 6 · SELF** | how often it plays by itself | RANGE | LENGTH | SCALE |
 | **TRACK n held** | that voice's LEVEL | FM RATIO (1/2 to 5) | OCTAVE (-1, 0, +1) | PAN |
 | **TRACK n held, after >>** | that voice's FOLD | FM | CUTOFF | RESONANCE |
 
@@ -65,6 +66,14 @@ body away, so bring CUTOFF down. A patch leaves the kind as it is, and the envel
 **PLAY** is each voice's envelope, for its TRACK button as well as a keyboard. It starts as a drone's: 1.5 s in, all the way
 up, 3 s out. ATTACK, DECAY and RELEASE go from 4 ms to 10 s; with SUSTAIN at the bottom a note is only struck, and dies
 away. (The status lights for page 5: all but the first.)
+
+**SELF** has the SP-1 play by itself, with no keyboard and nothing connected: raise the first fader and it chooses notes of its
+own, from one every 40 seconds or so to a few a second. RANGE is how high it goes (one octave to four up from the root),
+LENGTH how long each note stays, and SCALE what it chooses from: at the bottom the chord, then PENTATONIC, MINOR PENTATONIC,
+MAJOR, MINOR, DORIAN, LYDIAN and HIRAJOSHI, all in just intonation. The voices sounding when you raise it become its own; one you
+put on afterwards with a TRACK button stays as it is, a drone for the rest to move over. PLAY stops it and starts it again.
+Every SP-1 plays something else, so several make one slow piece that doesn't repeat. ATTACK and RELEASE down make it plucked.
+Kept in slot 1, it waits for PLAY when you switch on. (The status lights for page 6: the last two.)
 
 A voice's timbre is its distance from the unit's: the middle is the same, down is less, up is more. A patch puts every
 voice back in the middle.
