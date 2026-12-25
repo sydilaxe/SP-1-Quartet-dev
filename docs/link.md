@@ -20,6 +20,9 @@ own controls, and corrects a value it could not take. It does not echo what it t
 | 73, 75, 70, 72 | ATTACK, DECAY, SUSTAIN, RELEASE | 0-127; times are 4 ms x 2500^(value / 127), about: 96 is 1.5 s |
 | 76 | VELOCITY | 0 every key alike, 127 the softest 24 dB down |
 | 77 | KEYS | below 64 a note stays till its key is pressed again, from 64 it sounds while held |
+| 5 | GLIDE: how slowly a sounding voice slides to a new note | 0 as quick as its ATTACK lets it, 127 a second and more |
+| 78 | VOICES | 0-42 POLY, 43-84 MONO, from 85 UNISON |
+| 94 | DETUNE: how far apart UNISON's four are | 0-127, to 35 cents each way |
 | 64 | sustain pedal (to the unit only) | from 64 down |
 | 80-83 | voice 1-4 | on from 64, sent as 0 or 127 |
 | 84 | the filter's kind | 0 LOW, 1 SOFT LOW, 2 BAND, 3 WIDE BAND, 4 SOFT HIGH, 5 HIGH, 6 NOTCH, 7 PHASE. A patch leaves it. A unit that never sends it has firmware from before there were any |
@@ -52,8 +55,13 @@ a voice's FOLD, FM, CUTOFF and RESONANCE; the rest of its timbre is an app's.
 - On channels 1 to 6 the unit shares notes among its voices: a note on swells a free voice in (or takes the one that has
   had its note the longest). KEYS down: the same note again lets it go, and note offs are passed by; with SUSTAIN at the
   bottom it strikes again instead. KEYS up: note offs let go, but for the pedal.
+- MONO and UNISON (CC 78), on channels 1 to 6: a key moves voice 1, or all four, to its note. The first one down strikes;
+  one played while another is held slides there, and letting it go slides back. With SUSTAIN at the bottom each strikes.
+  KEYS down: a key moves the sound, the same one again lets it go.
+- The pitch wheel, on channels 1 to 6: two semitones each way, every voice.
 - On channels 11 to 14, a voice each: it sounds while the note is held. Every note on strikes the envelope again.
-- Velocity counts on all of them. A voice put on by its button or CC 80-83 is at 127. A patch leaves CC 70-77 and 84 alone.
+- Velocity counts on all of them. A voice put on by its button or CC 80-83 is at 127. A patch leaves CC 5, 70-78, 84 and 94 alone. A unit that never
+  sends CC 78 has firmware from before 0.2.0.
 
 ## Leans, app to unit
 
@@ -63,7 +71,7 @@ working under it with no pick-up, and at 0 the sound is the fader's again. The t
 On channel 15, the settings' own CC numbers, 64 the middle (no lean), 0 all the way down, 127 up. CC 12-18 and 20-31
 take a second, fine half on CC 44-50 and 52-63, sent after the coarse one: 16384 steps, 8192 the middle. CC 102-117 can take the coarse one
 alone. A voice's timbre leans on channels 7 to 10 (voices 1 to 4), CC 12-18, 20-23 and 27, the same way; the same push does the
-same to a voice as to the unit. CC 123 on channel 15 stands everything up. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
+same to a voice as to the unit. CC 123 on channel 15 stands everything up, and the pitch wheel. So do HELLO, and an app that sent HELLO or HERE going quiet for 4 s.
 
 ## Who is who
 

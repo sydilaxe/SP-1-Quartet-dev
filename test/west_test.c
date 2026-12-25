@@ -377,6 +377,29 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "(largest step %.4f)", lv); check(lv < 0.05f, "played fast: no clicks", d);
         west_filter(5); west_set(W_ATTACK, 0.2f); west_patch(3); check(west_filter_now() == 5 && west_get(W_ATTACK) == 0.2f, "a patch leaves the filter's kind and the envelope", ""); west_plain(); check(west_filter_now() == 0, "plain: LOW", "");
     }
+    {                                    /* MONO, UNISON, GLIDE, the wheel */
+        #define ALL(n) (west_note_now(0) == (n) && west_note_now(1) == (n) && west_note_now(2) == (n) && west_note_now(3) == (n))
+        #define ONS (west_voice_on(0) + west_voice_on(1) + west_voice_on(2) + west_voice_on(3))
+        #define SYNTH() (fresh(), west_patch(0), west_set(W_SLOPES, 0), west_set(W_DRIFT, 0), west_set(W_EBB, 0), west_set(W_KEYS, 1), west_set(W_ATTACK, 0), west_set(W_RELEASE, 0.4f), run(0.5f))
+        #define HZ(sec) ({ long k_; int z_ = 0; double a_ = 0, b_ = 0; for (k_ = BN - (long)((sec) * FS); k_ < BN; k_++) if (BL[k_ - 1] < 0 && BL[k_] >= 0) { double x_ = k_ - BL[k_] / (BL[k_] - BL[k_ - 1]); if (!z_++) a_ = x_; b_ = x_; } (z_ - 1) * FS / (b_ - a_); })
+        double f1, f2, f3; float lv, rm[2], pk; long k; int w;
+        SYNTH(); west_set(W_VOICES, 0.5f); west_key(50, 1); run(1); f1 = HZ(0.5); west_key(57, 1); ok = ONS == 1 && west_note_now(0) == 57; run(1); f2 = HZ(0.5);
+        west_key_up(57); ok &= west_note_now(0) == 50 && ONS == 1; run(1); f3 = HZ(0.5); west_key(62, 1); west_key_up(50); ok &= west_note_now(0) == 62; west_key_up(62); ok &= ONS == 0;
+        snprintf(d, sizeof d, "(%.1f, %.1f, %.1f Hz)", f1, f2, f3); check(ok && fabs(f2 / f1 - 1.5) < 0.002 && fabs(f3 / f1 - 1) < 0.001, "MONO: to the new key, back to the one held", d);
+        west_pedal(1); west_key(50, 1); west_key_up(50); ok = ONS == 1; west_key(52, 1); west_key_up(52); ok &= ONS == 1; west_pedal(0); ok &= ONS == 0;
+        for (i = 0; i < 12; i++) west_key(40 + i, 1);
+        for (i = 0; i < 12; i++) west_key_up(40 + i); ok &= ONS == 0; check(ok, "MONO: the pedal; more keys than fingers", "");
+        west_set(W_KEYS, 0); west_key(50, 1); west_key(57, 1); ok = ONS == 1 && west_note_now(0) == 57; west_key_up(57); ok &= ONS == 1; west_key(57, 1); ok &= ONS == 0; check(ok, "MONO as a drone: a key moves it, the same again lets go", "");
+        west_play(); west_play(); west_set(W_KEYS, 1);
+        SYNTH(); west_key(50, 1); west_key(54, 1); west_set(W_VOICES, 1); west_key_up(50); west_key_up(54); ok = ONS == 0; west_key(50, 1); ok &= ALL(50); west_set(W_VOICES, 0); west_key_up(50); check(ok && ONS == 0, "VOICES changed with keys down: none left on", "");
+        SYNTH(); west_set(W_VOICES, 0.5f); west_set(W_GLIDE, 0.6f); west_key(50, 1); run(1); west_key(62, 1); run(0.2f); f1 = HZ(0.05); run(4); f2 = HZ(0.5); snprintf(d, sizeof d, "(%.0f Hz on the way to %.0f)", f1, f2); check(f1 > 155 && f1 < 285 && fabs(f2 - 293.66) < 0.5, "GLIDE", d);
+        west_bend(1); run(1); f1 = HZ(0.5); west_bend(-1); run(1); f3 = HZ(0.5); west_bend(0); run(1); snprintf(d, sizeof d, "(%.4f, %.4f)", f1 / f2, f3 / f2); check(fabs(f1 / f2 - 1.12246) < 0.0005 && fabs(f3 / f2 - 0.89090) < 0.0005 && fabs(HZ(0.5) / f2 - 1) < 1e-4, "the wheel: two semitones, and back in tune", d);
+        for (w = 0; w < 2; w++) { SYNTH(); west_wave(WAVE_SAW); west_set(W_CUTOFF, 0.8f); west_set(W_VOICES, w ? 1.0f : 0.5f); run(0.3f); west_key(45, 1); st_t s = run(6); rm[w] = s.rms; pk = s.peak; if (w) wav("unison.wav", BL, BR, BN); }
+        snprintf(d, sizeof d, "(%.1f dB over MONO, peak %.2f)", rm[1] - rm[0], pk); check(rm[1] - rm[0] > 1 && rm[1] - rm[0] < 7 && pk < 0.95f, "UNISON: bigger, not over the top", d);
+        SYNTH(); west_set(W_VOICES, 1); west_set(W_GLIDE, 0.3f); lv = 0;
+        for (i = 0; i < 80; i++) { int nn = 38 + i * 7 % 24; west_key(nn, 0.5f); west_bend(sinf(i)); run(0.06f); for (k = BN - FS / 20; k < BN; k++) lv = fmaxf(lv, fabsf(BL[k] - BL[k - 1])); if (i % 3) west_key_up(nn); }
+        snprintf(d, sizeof d, "(largest step %.4f)", lv); check(lv < 0.09f, "UNISON played fast, bent: no clicks", d);
+        fresh(); west_patch(0); west_set(W_KEYS, 0); }
     {                                    /* the filter's kinds: a sine through each, against the sums' own arithmetic */
         double worst = 0, flat = 0, step = 0;
         for (int kind = 0; kind < WEST_NFILTER; kind++)

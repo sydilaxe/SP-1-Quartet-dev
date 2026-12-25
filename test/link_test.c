@@ -56,7 +56,7 @@ int main(void)
     turns(14, &t);
     for (n = i = 0; i < 128; i++) n += cc[i] >= 0;
     for (i = 0; i < 4; i++) n += vcc[i][20] == 64 && vcc[i][23] == 64 && vcc[i][27] == 64 && vcc[i][18] == 64 && vcc[i][85] == 0 && vcc[i][90] == 0;
-    check(n == 56 && cc[73] == 96 && cc[70] == 127 && cc[77] == 0 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
+    check(n == 59 && cc[5] == 0 && cc[78] == 0 && cc[94] == 44 && cc[73] == 96 && cc[70] == 127 && cc[77] == 0 && cc[84] == 0 && cc[88] == 0 && cc[18] == 64 && cc[12] == 0 && cc[89] == 38 && cc[7] == 114 && cc[80] == 0, "hello: then everything it has");
     clear(); turns(20, &t);
     check(npkt == meters, "nothing changes: nothing said");
     clear(); c(22, 40); c(80, 127); c(87, 9); c(89, 50); c(7, 64); turns(2, &t);
@@ -110,6 +110,9 @@ int main(void)
       link_packet(on); c(64, 127); link_packet(soft); b = SOUNDS(67); c(64, 0); b &= !SOUNDS(67);
       link_packet(on); c(64, 127); link_packet(off); link_packet(on); c(64, 0); e = SOUNDS(67); link_packet(off); e &= !SOUNDS(67);
       check(a, "KEYS up: a key sounds while held"); check(b, "the pedal holds it"); check(e, "played again under the pedal: held by the key"); c(77, 0); }
+    { uint8_t a[4] = {9, 0x90, 60, 100}, b[4] = {9, 0x90, 64, 100}, au[4] = {8, 0x80, 60, 0}, bu[4] = {8, 0x80, 64, 0}, up[4] = {14, 0xE0, 127, 127}; int k; c(123, 0); c(77, 127); c(78, 127);
+      link_packet(a); link_packet(b); k = SOUNDS(64) == 4; turns(9, &t); k &= cc[83] == 127 && vcc[3][90] == 64; link_packet(bu); k &= SOUNDS(60) == 4; link_packet(au); k &= !SOUNDS(60); check(k, "UNISON over the link: four on a note, and back to the one still held");
+      link_packet(up); c(78, 0); c(77, 0); hello(1); turns(20, &t); check(cc[78] == 0 && cc[77] == 0, "the wheel; POLY again"); }
     ch(12, 90, 52); ch(12, 90, 0); check(west_note_now(1) == -1, "a voice's note, and back to the chord");
     c(84, 5); ch(13, 84, 7); clear(); turns(20, &t); check(west_filter_now() == 5 && west_voice_filter_now(2) == 6 && west_voice_filter_now(0) == -1 && cc[84] == -1, "the filter's kind: a unit's, a voice's");
     c(84, 8); turns(20, &t); check(west_filter_now() == 5 && cc[84] == 5, "no such kind: put right"); c(84, 0); ch(13, 84, 0); check(west_voice_filter_now(2) == -1, "a voice back on the unit's");

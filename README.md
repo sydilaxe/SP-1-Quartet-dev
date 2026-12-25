@@ -98,7 +98,9 @@ Units are told apart by their chips' factory IDs: each has its own drift, slopes
 
 Optional: everything above works on the SP-1 alone. **A MIDI keyboard** through any USB host plays it: a key strikes a
 voice, harder is louder and brighter, and the same key lets it go; or, with PLAY held + VOL +, it sounds while the key or
-the sustain pedal is down. Tuned in just intonation from the root. A chord button takes the voices back.
+the sustain pedal is down. The pitch wheel bends two semitones each way. An app (or any controller, by CC: docs/link.md)
+makes the keys **MONO**, one voice sliding from note to note, or **UNISON**, all four on one note, a little apart, with
+GLIDE and DETUNE; a sound kept in a slot brings them back. Tuned in just intonation from the root. A chord button takes the voices back.
 
 Each unit is also a USB MIDI device: every setting, voice, chord, waveform, patch, root and the volume can be moved and
 read by an app, with meters coming back. [docs/link.md](docs/link.md) has the messages; plain MIDI controllers work
